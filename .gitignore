@@ -1,0 +1,14 @@
+# Copyright 2026 Infranet, PBC
+# Author: Ashish Thakwani
+# SPDX-License-Identifier: BUSL-1.1
+# Change Date: Four years after first public distribution of this version under BUSL-1.1.
+# Change License: MPL-2.0 (see LICENSE).
+
+stack
+releases
+.cursor
+build
+e2e/artifacts
+runtimebin/assets/stack-linux-*
+.DS_Store
+docs/next-session-handoff.md

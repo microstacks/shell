@@ -1,0 +1,52 @@
+# Copyright 2026 Infranet, PBC
+# Author: Ashish Thakwani
+# SPDX-License-Identifier: BUSL-1.1
+# Change Date: Four years after first public distribution of this version under BUSL-1.1.
+# Change License: MPL-2.0 (see LICENSE).
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: microstacks/stack
+          path: stack
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          go mod edit -replace github.com/microstacks/stack=./stack
+          go test ./...
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              name=stack-${os}-${arch}
+              GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+                -ldflags "-s -w -X github.com/microstacks/cli/version.Version=${VERSION#v}" \
+                -o "$name" .
+              sha256sum "$name" > "$name.sha256"
+            done
+          done
+      - uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          files: |
+            stack-*
+            LICENSE
+            LICENSE-MPL
+            NOTICE

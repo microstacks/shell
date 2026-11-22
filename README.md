@@ -1,0 +1,186 @@
+<!-- Copyright 2026 Infranet, PBC; Author: Ashish Thakwani
+SPDX-License-Identifier: BUSL-1.1
+Change Date: Four years after first public distribution of this version under BUSL-1.1.
+Change License: MPL-2.0 (see LICENSE). -->
+
+# Microstacks CLI
+
+`stack` builds hierarchical Block Stacks on the filesystem and deploys them as
+Vector Maps on one Docker host. Dependencies use stable loopback endpoints, so
+the application describes its topology without Docker addresses or a service
+registry.
+
+This is an alpha release for evaluation. It supports a single Docker Swarm
+manager on Linux and the Microstacks Docker VM on macOS. Kubernetes,
+multi-host scheduling, cross-cloud binding, and service mobility are not part
+of this release.
+
+## Requirements
+
+- Docker Engine 27 or newer
+- a single-node Swarm (`docker swarm init`)
+- Go 1.24 or newer when building from source
+
+The macOS installer provides the Docker VM and configures the local
+`microstacks.local` resolver. Linux uses the local Docker Engine.
+
+## Install
+
+Release archives contain the `stack` binary and checksums:
+
+```sh
+curl -fsSL https://install.microstacks.com | sh
+```
+
+For source development:
+
+```sh
+go build -o build/stack .
+go test ./...
+```
+
+## WordPress
+
+Create a working directory. Each stack is stored in its own directory beneath
+it.
+
+```sh
+mkdir wordpress-demo
+cd wordpress-demo
+```
+
+Create the router:
+
+```sh
+stack map caddy:2 wordpress -- \
+  caddy reverse-proxy --from :80 --to 127.0.0.1:80
+```
+
+Mount WordPress as the root component:
+
+```sh
+stack mount \
+  --env WORDPRESS_DB_HOST=127.0.0.1:3306 \
+  --env WORDPRESS_DB_USER=root \
+  --env WORDPRESS_DB_PASSWORD=wordpress \
+  wordpress:7.0.2 wordpress/
+```
+
+Import MySQL as a service dependency:
+
+```sh
+stack import \
+  --env MYSQL_DATABASE=wordpress \
+  --env MYSQL_ROOT_PASSWORD=wordpress \
+  mysql:9.7.1 wordpress/mysql
+```
+
+Inspect the filesystem definition:
+
+```sh
+stack ls -r wordpress
+```
+
+```text
+TYPE       IMAGE             HASH          BLOCK
+ROUTER     caddy:2           ...           wordpress
+COMPONENT  wordpress:7.0.2   ...           wordpress/
+SERVICE    mysql:9.7.1       ...           wordpress/mysql
+```
+
+Deploy and inspect the Vector Map:
+
+```sh
+stack deploy wordpress wordpress.microstacks.local
+stack ps -r wordpress.microstacks.local
+```
+
+```text
+TYPE       IMAGE             NODE          NODEIP      STATUS   UPTIME  VECTOR
+ROUTER     caddy:2           Microstacks   10.45.0.1   running  ...     docker://wordpress.microstacks.local
+COMPONENT  wordpress:7.0.2   Microstacks   10.45.0.1   running  ...     docker://wordpress.microstacks.local/1
+SERVICE    mysql:9.7.1       Microstacks   10.45.0.1   running  ...     docker://wordpress.microstacks.local/mysql/1
+```
+
+Scale MySQL by one vector, then start the staged vector:
+
+```sh
+stack scale wordpress.microstacks.local/mysql
+stack snap -r wordpress.microstacks.local/mysql
+```
+
+Remove the Vector Map and the filesystem definition independently:
+
+```sh
+stack kill -r wordpress.microstacks.local
+stack rm -r wordpress
+```
+
+## Commands
+
+Block Stack commands operate on the current directory:
+
+| Command | Purpose |
+| --- | --- |
+| `map` | Create a router and Block Stack |
+| `mount` | Add a component route |
+| `import` | Add a service dependency |
+| `ls` | List Block Stacks and blocks |
+| `inspect` | Inspect a block specification |
+| `update` | Update a block specification |
+| `rm` | Remove a block or Block Stack |
+
+Vector Map commands operate on the configured local Docker runtime:
+
+| Command | Purpose |
+| --- | --- |
+| `deploy` | Schedule and start a Block Stack |
+| `scale` | Add one staged vector to a vector path |
+| `snap` | Start staged vectors |
+| `upgrade` | Reconcile vectors with their Block Stack |
+| `diff` | Compare a vector with its Block Stack |
+| `ps` | List Vector Maps and vectors |
+| `kill` | Remove a vector or Vector Map |
+| `logs` | Read vector logs |
+
+Use `stack COMMAND --help` for command-specific flags.
+
+## Runtime
+
+The CLI selects Docker in this order:
+
+1. `MICROSTACKS_HOST`
+2. `DOCKER_HOST`
+3. `tcp://127.0.6.7:1983` on macOS
+4. the native Docker socket on Linux
+
+The release does not maintain a runtime database. Block Stacks are ordinary
+files; Vector Maps are discovered from Docker service labels.
+
+## Development
+
+The module replacement in `go.mod` selects the sibling `stack` checkout:
+
+```text
+launch/
+|-- cli/
+`-- stack/
+```
+
+```sh
+go test ./...
+go vet ./...
+MICROSTACKS_E2E=1 go test ./e2e -v
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## License
+
+Copyright 2026 Infranet, PBC. Authored by Ashish Thakwani.
+
+Shell is source-available under the [Business Source License 1.1](LICENSE).
+It may be used for development and evaluation; production use requires a
+separate license until the change date. Each version transitions to the
+[Mozilla Public License 2.0](LICENSE-MPL) four years after it is first publicly
+distributed under BSL. Third-party dependencies retain their own licenses.
