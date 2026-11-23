@@ -41,6 +41,63 @@ func TestApplicationExamples(t *testing.T) {
 	})
 }
 
+func TestOpenWebUIExample(t *testing.T) {
+	if os.Getenv("MICROSTACKS_E2E_OPENWEBUI") != "1" {
+		t.Skip("set MICROSTACKS_E2E_OPENWEBUI=1 to run the model-backed Open WebUI example")
+	}
+
+	binary := build(t)
+	image := bootstrap(t)
+	cluster := provision(t, image)
+	environment := append(os.Environ(),
+		"MICROSTACKS_HOST="+cluster.manager,
+		"MICROSTACKS_INIT_IMAGE="+image,
+	)
+	openwebui(t, binary, environment, cluster)
+}
+
+func openwebui(t *testing.T, binary string, environment []string, cluster testbed) {
+	t.Helper()
+	current := example(t, binary, environment, "open-webui")
+	defer current.cleanup()
+
+	current.run.expect(t, time.Minute,
+		"map",
+		"--arguments=--providers.docker=true",
+		"--label", "traefik.http.routers.default.rule=PathPrefix(`/`)",
+		"--label", "traefik.http.services.default.loadbalancer.server.url=http://127.0.0.1:80",
+		"traefik:v3.4", current.control)
+	current.run.expect(t, 5*time.Minute,
+		"mount",
+		"--env", "OLLAMA_BASE_URL=http://127.0.0.1:11434",
+		"--env", "RAG_EMBEDDING_ENGINE=ollama",
+		"--env", "RAG_EMBEDDING_MODEL=qwen2.5:0.5b",
+		"ghcr.io/open-webui/open-webui:v0.6.25", current.control+"/")
+	current.run.expect(t, 3*time.Minute,
+		"import", "--env", "GODEBUG=tlsmlkem=0",
+		"ollama/ollama:0.32.5", current.control+"/ollama")
+	current.run.expect(t, 3*time.Minute,
+		"import", "--no-restart", "--mask", "11434/tcp", "--require", "127.0.0.1:11434",
+		"ollama/ollama:0.32.5", current.control+"/qwen2.5-0.5b",
+		"--", "ollama", "pull", "qwen2.5:0.5b")
+	current.run.expect(t, time.Minute,
+		"import", current.control+"/ollama", current.control+"/qwen2.5-0.5b/ollama")
+	current.stage()
+	current.run.expect(t, 15*time.Minute, "snap", "-r", current.domain)
+	waitRunning(t, current.run, current.domain, 3)
+
+	router := container(t, cluster.manager, current.domain, current.domain, "gateway", 1)
+	ollama := container(t, cluster.manager, current.domain, "/ollama", "service", 1)
+	wait(t, 3*time.Minute, func() (string, error) {
+		output, err := command(30*time.Second, "docker", "-H", cluster.manager, "exec", router, "sh", "-c", probe("/"))
+		if err != nil || !strings.Contains(output, "Open WebUI") {
+			return output, fmt.Errorf("Open WebUI is not available through its router: %v", err)
+		}
+		return output, nil
+	})
+	eventually(t, cluster.manager, ollama, "qwen2.5", 5*time.Minute, "ollama", "list")
+}
+
 func redisReplicaSet(t *testing.T, binary string, environment []string, cluster testbed) {
 	t.Helper()
 	current := example(t, binary, environment, "redis-rs")

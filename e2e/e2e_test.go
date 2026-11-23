@@ -40,6 +40,9 @@ func TestSingleNodeCapabilities(t *testing.T) {
 	t.Run("AddressVirtualizationAndRoutes", func(t *testing.T) {
 		routes(t, binary, environment, cluster)
 	})
+	t.Run("KernelBindings", func(t *testing.T) {
+		bindings(t, binary, environment, cluster)
+	})
 	t.Run("WordPressMySQL", func(t *testing.T) {
 		wordpress(t, binary, environment, cluster)
 	})
@@ -99,7 +102,12 @@ func lifecycle(t *testing.T, binary string, environment []string) {
 	run.expect(t, time.Minute, "mount", "--http-port", "80", "nginx:alpine", "life/")
 	run.expect(t, time.Minute, "import", "redis:alpine", "life/redis")
 
-	run.expect(t, 5*time.Minute, "deploy", "life", domain)
+	run.expect(t, 3*time.Minute, "deploy", "--stage", "life", domain)
+	staged := run.expect(t, time.Minute, "ps", "-r", domain)
+	if strings.Count(staged, "staged") < 3 {
+		t.Fatalf("staged deployment does not contain three staged vectors:\n%s", staged)
+	}
+	run.expect(t, 5*time.Minute, "snap", "-r", domain)
 	wait(t, 3*time.Minute, func() (string, error) {
 		output, err := run.execute(30*time.Second, "ps", "-r", domain)
 		if err != nil || strings.Count(output, "running") < 3 {
@@ -112,10 +120,19 @@ func lifecycle(t *testing.T, binary string, environment []string) {
 		t.Fatalf("clean vector map differs from its Block Stack:\n%s", clean)
 	}
 
+	run.expect(t, 2*time.Minute, "scale", domain+"/")
+	run.expect(t, 5*time.Minute, "snap", domain+"/2")
+	waitRunning(t, run, domain+"/", 2)
+
 	run.expect(t, time.Minute, "update", "--env-add", "ALPHA=2", "life/")
 	changed := run.reject(t, time.Minute, "diff", domain)
 	if !strings.Contains(changed, "changed") {
 		t.Fatalf("diff did not report the changed root vector:\n%s", changed)
+	}
+	run.expect(t, 3*time.Minute, "upgrade", domain+"/2")
+	changed = run.reject(t, time.Minute, "diff", domain)
+	if !strings.Contains(changed, domain+"/1") || strings.Contains(changed, domain+"/2") {
+		t.Fatalf("individual upgrade did not isolate vector two:\n%s", changed)
 	}
 	run.expect(t, 3*time.Minute, "upgrade", domain+"/")
 	clean = run.expect(t, time.Minute, "diff", domain)
@@ -150,12 +167,25 @@ func routes(t *testing.T, binary string, environment []string, cluster testbed) 
 	run.expect(t, time.Minute, "mount", "--env", "NAME=root", "--endpoint", "4100/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4100, false), "alpine:3.22", "routes/")
 	run.expect(t, time.Minute, "mount", "--env", "NAME=api", "--endpoint", "4101/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4101, true), "alpine:3.22", "routes/api")
 	run.expect(t, time.Minute, "mount", "--absolute", "--env", "NAME=raw", "--endpoint", "4102/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4102, false), "alpine:3.22", "routes/raw")
+	run.expect(t, time.Minute, "mount", "--env", "NAME=a", "--endpoint", "4103/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4103, false), "alpine:3.22", "routes/a")
+	run.expect(t, time.Minute, "mount", "--env", "NAME=b", "--endpoint", "4104/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4104, false), "alpine:3.22", "routes/b")
+	run.expect(t, time.Minute, "mount", "--env", "NAME=x", "--endpoint", "4105/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4105, true), "alpine:3.22", "routes/a/x")
+	run.expect(t, time.Minute, "mount", "--absolute", "--env", "NAME=y", "--endpoint", "4106/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4106, false), "alpine:3.22", "routes/a/y")
+	run.expect(t, time.Minute, "mount", "--env", "NAME=i", "--endpoint", "4107/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4107, false), "alpine:3.22", "routes/a/x/i")
 	run.expect(t, 5*time.Minute, "deploy", "routes", domain)
-	waitRunning(t, run, domain, 4)
+	waitRunning(t, run, domain, 9)
 
 	root := container(t, cluster.manager, domain, "/", "component", 1)
 	request(t, cluster.manager, root, "/api/check", "api-1 /check")
 	request(t, cluster.manager, root, "/raw/check", "raw /raw/check")
+	request(t, cluster.manager, root, "/a/check", "a /check")
+	request(t, cluster.manager, root, "/b/check", "b /check")
+	request(t, cluster.manager, root, "/a/x/check", "x-1 /check")
+	request(t, cluster.manager, root, "/a/y/check", "y /y/check")
+	request(t, cluster.manager, root, "/a/x/i/check", "i /check")
+	request(t, cluster.manager, root, "/missing", "root /missing")
+	request(t, cluster.manager, root, "/a/missing", "a /missing")
+	request(t, cluster.manager, root, "/a/x/missing", "x-1 /missing")
 
 	run.expect(t, 2*time.Minute, "scale", domain+"/api")
 	run.expect(t, 5*time.Minute, "snap", domain+"/api/2")
@@ -173,6 +203,25 @@ func routes(t *testing.T, binary string, environment []string, cluster testbed) 
 		t.Fatalf("component selection did not reach both vectors: %q", seen)
 	}
 
+	run.expect(t, 2*time.Minute, "scale", domain+"/a/x")
+	run.expect(t, 2*time.Minute, "scale", domain+"/a/x")
+	run.expect(t, 5*time.Minute, "snap", domain+"/a/x/2")
+	run.expect(t, 5*time.Minute, "snap", domain+"/a/x/3")
+	waitRunning(t, run, domain+"/a/x", 3)
+	seen = ""
+	for attempt := 0; attempt < 90; attempt++ {
+		output, _ := command(15*time.Second, "docker", "-H", cluster.manager, "exec", root, "sh", "-c", probe("/a/x/check"))
+		seen += output
+		if strings.Contains(seen, "x-1") && strings.Contains(seen, "x-2") && strings.Contains(seen, "x-3") {
+			break
+		}
+	}
+	for _, expected := range []string{"x-1", "x-2", "x-3"} {
+		if !strings.Contains(seen, expected) {
+			t.Fatalf("nested component selection did not reach %s: %q", expected, seen)
+		}
+	}
+
 	run.expect(t, 2*time.Minute, "kill", "-r", domain)
 	run.expect(t, time.Minute, "rm", "-r", "routes")
 }
@@ -185,14 +234,25 @@ func wordpress(t *testing.T, binary string, environment []string, cluster testbe
 	t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
 
 	run.expect(t, time.Minute, "map", "caddy:2", "wordpress", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
-	run.expect(t, 2*time.Minute, "mount", "--http-port", "80", "--env", "WORDPRESS_DB_HOST=127.0.0.1", "--env", "WORDPRESS_DB_USER=root", "--env", "WORDPRESS_DB_PASSWORD=alpha", "wordpress:latest", "wordpress/")
-	run.expect(t, 2*time.Minute, "import", "--env", "MYSQL_ROOT_PASSWORD=alpha", "mysql:8.4", "wordpress/mysql")
+	run.expect(t, 2*time.Minute, "mount", "--http-port", "80", "--env", "WORDPRESS_DB_HOST=127.0.0.1", "--env", "WORDPRESS_DB_NAME=wordpress", "--env", "WORDPRESS_DB_USER=root", "--env", "WORDPRESS_DB_PASSWORD=alpha", "wordpress:latest", "wordpress/")
+	run.expect(t, 2*time.Minute, "import", "--env", "MYSQL_DATABASE=wordpress", "--env", "MYSQL_ROOT_PASSWORD=alpha", "mysql:8.4", "wordpress/mysql")
 	run.expect(t, 8*time.Minute, "deploy", "wordpress", domain)
 	waitRunning(t, run, domain, 3)
 
 	root := container(t, cluster.manager, domain, "/", "component", 1)
+	router := container(t, cluster.manager, domain, domain, "gateway", 1)
 	wait(t, 3*time.Minute, func() (string, error) {
 		return command(20*time.Second, "docker", "-H", cluster.manager, "exec", root, "php", "-r", `$m=new mysqli("127.0.0.1","root","alpha");if($m->connect_errno){fwrite(STDERR,$m->connect_error);exit(1);}echo "connected\\n";`)
+	})
+	slug := "microstacks-alpha"
+	content := "persisted-through-mysql"
+	dock(t, 2*time.Minute, "-H", cluster.manager, "exec", root, "php", "-r", post(domain, slug, content))
+	wait(t, time.Minute, func() (string, error) {
+		output, err := command(15*time.Second, "docker", "-H", cluster.manager, "exec", router, "sh", "-c", requestline("/?name="+slug, domain))
+		if err != nil || !strings.Contains(output, content) {
+			return output, fmt.Errorf("WordPress router did not serve persisted content: %v", err)
+		}
+		return output, nil
 	})
 
 	run.expect(t, 2*time.Minute, "kill", "-r", domain)
@@ -216,7 +276,13 @@ func TestMultiNodePlacement(t *testing.T) {
 		"MICROSTACKS_INIT_IMAGE="+image,
 	)
 	run := runner{binary: binary, directory: workspace, environment: environment}
-	t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
+	second := fmt.Sprintf("multi-second-%d.microstacks.local", time.Now().UnixNano())
+	failure := fmt.Sprintf("multi-failure-%d.microstacks.local", time.Now().UnixNano())
+	t.Cleanup(func() {
+		_, _ = run.execute(2*time.Minute, "kill", "-r", domain)
+		_, _ = run.execute(2*time.Minute, "kill", "-r", second)
+		_, _ = run.execute(2*time.Minute, "kill", "-r", failure)
+	})
 
 	run.expect(t, time.Minute, "map", "caddy:2", "multi", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	run.expect(t, time.Minute, "mount", "alpine:3.22", "multi/", "--", "sleep", "infinity")
@@ -272,6 +338,25 @@ func TestMultiNodePlacement(t *testing.T) {
 	wait(t, time.Minute, func() (string, error) {
 		return command(15*time.Second, "docker", "-H", cluster.manager, "exec", container, "nc", "-z", "-w", "5", "127.0.0.2", "6379")
 	})
+
+	run.expect(t, 3*time.Minute, "deploy", "--stage", "multi", second)
+	run.expect(t, 3*time.Minute, "snap", second, cluster.workerName)
+	run.expect(t, 3*time.Minute, "snap", second+"/1", cluster.workerName)
+	run.expect(t, 3*time.Minute, "snap", second+"/redis/1", cluster.managerName)
+	secondListing := waitRunning(t, run, second, 3)
+	if !line(secondListing, second+"/1", cluster.workerName) || !line(secondListing, second+"/redis/1", cluster.managerName) {
+		t.Fatalf("second Vector Map placement is incorrect:\n%s", secondListing)
+	}
+	if strings.Contains(secondListing, second+"/redis/2") {
+		t.Fatalf("scaling the first Vector Map changed the second map:\n%s", secondListing)
+	}
+
+	run.expect(t, 3*time.Minute, "deploy", "--stage", "multi", failure)
+	failed := run.reject(t, time.Minute, "snap", failure, "missing-worker")
+	if !strings.Contains(strings.ToLower(failed), "node") {
+		t.Fatalf("missing worker failure is not actionable:\n%s", failed)
+	}
+	run.expect(t, 2*time.Minute, "kill", "-r", failure)
 }
 
 func build(t *testing.T) string {
@@ -321,7 +406,45 @@ func request(t *testing.T, manager, container, path, expected string) string {
 }
 
 func probe(path string) string {
-	return fmt.Sprintf("printf 'GET %s HTTP/1.1\\r\\nHost: local\\r\\nConnection: close\\r\\n\\r\\n' | nc -w 2 127.0.0.1 80", path)
+	return requestline(path, "local")
+}
+
+func requestline(path, host string) string {
+	return fmt.Sprintf("printf 'GET %s HTTP/1.1\\r\\nHost: %s\\r\\nConnection: close\\r\\n\\r\\n' | nc -w 2 127.0.0.1 80", path, host)
+}
+
+func post(host, slug, content string) string {
+	return fmt.Sprintf(`chdir('/var/www/html');
+$_SERVER['HTTP_HOST'] = %[1]q;
+$_SERVER['SERVER_NAME'] = %[1]q;
+$_SERVER['REQUEST_URI'] = '/';
+define('WP_INSTALLING', true);
+require_once 'wp-load.php';
+require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+if (!is_blog_installed()) {
+	wp_install('Microstacks Alpha', 'admin', 'admin@example.com', true, '', 'microstacks');
+}
+update_option('home', 'http://' . %[1]q);
+update_option('siteurl', 'http://' . %[1]q);
+$post = get_page_by_path(%[2]q, OBJECT, 'post');
+$data = array(
+	'post_title' => 'Microstacks data path post',
+	'post_content' => %[3]q,
+	'post_status' => 'publish',
+	'post_name' => %[2]q,
+	'post_type' => 'post',
+);
+if ($post) {
+	$data['ID'] = $post->ID;
+	$id = wp_update_post($data, true);
+} else {
+	$id = wp_insert_post($data, true);
+}
+if (is_wp_error($id)) {
+	fwrite(STDERR, $id->get_error_message());
+	exit(1);
+}
+echo "post-ready ".$id."\n";`, host, slug, content)
 }
 
 func container(t *testing.T, manager, mapping, path, kind string, index int) string {
@@ -378,7 +501,7 @@ func provision(t *testing.T, image string) testbed {
 	}
 	dock(t, 2*time.Minute, "network", "create", network)
 	t.Cleanup(func() {
-		_, _ = command(time.Minute, "docker", "rm", "-f", managerName, workerName)
+		_, _ = command(time.Minute, "docker", "rm", "-f", "-v", managerName, workerName)
 		_, _ = command(time.Minute, "docker", "network", "rm", network)
 	})
 	for _, name := range []string{managerName, workerName} {
