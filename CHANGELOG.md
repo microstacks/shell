@@ -5,6 +5,15 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## v0.1.0-alpha.2
+
+- Place staged vectors on Docker Swarm nodes by ID, hostname, or node IP.
+- Prepare each selected worker through its Docker API without installing the
+  `stack` CLI on that node.
+- Add an isolated two-node DIND test for placement and cross-node dependency
+  traffic.
+- Continue to exclude Kubernetes, cross-cloud binding, and service mobility.
+
 ## v0.1.0-alpha.1
 
 - Build Block Stacks with `map`, `mount`, and `import`.

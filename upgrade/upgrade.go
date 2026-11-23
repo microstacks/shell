@@ -7,13 +7,12 @@
 package upgrade
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
 	stackruntime "github.com/microstacks/cli/runtime"
 	repository "github.com/microstacks/stack/hub"
-	"github.com/microstacks/stack/vector"
+	runtime "github.com/microstacks/stack/runtime"
 	"github.com/urfave/cli"
 )
 
@@ -29,29 +28,28 @@ func action(command *cli.Context) error {
 		cli.ShowSubcommandHelp(command)
 		return errors.New("invalid args")
 	}
-	ctx := context.Background()
-	catalog := vector.Catalog{}
-	var addresses []string
+	targets := make([]stackruntime.Target, 0, len(command.Args()))
 	for _, address := range command.Args() {
 		target, err := stackruntime.Resolve(address)
 		if err != nil {
 			return err
 		}
-		addresses = append(addresses, target.Address())
+		targets = append(targets, target)
 	}
 	endpoint := stackruntime.Local()
-	client, err := vector.Client(endpoint.URL())
+	engine, err := runtime.Connect(endpoint.URL())
 	if err != nil {
 		return err
 	}
-	defer client.Close()
-	for _, address := range addresses {
-		mapping, _, _, err := vector.ParseTarget(ctx, client, address)
+	defer engine.Close()
+	maps, err := engine.Maps()
+	if err != nil {
+		return err
+	}
+	for _, target := range targets {
+		mapping, err := maps.Find(target.Map)
 		if err != nil {
 			return err
-		}
-		if _, found := catalog[mapping.Control]; found {
-			continue
 		}
 		if mapping.Location == "" {
 			return fmt.Errorf("vector map %s has no filesystem Block Stack location", mapping.Name)
@@ -60,9 +58,13 @@ func action(command *cli.Context) error {
 		if err != nil {
 			return err
 		}
-		for name, source := range stacks {
-			catalog[name] = vector.Stack{Location: source.Location, Blocks: source.Services}
+		source, found := stacks[mapping.Control]
+		if !found {
+			return fmt.Errorf("block stack %s not found at %s", mapping.Control, mapping.Location)
+		}
+		if err := engine.Upgrade(target.Address(), source); err != nil {
+			return err
 		}
 	}
-	return vector.Upgrade(ctx, client, &catalog, addresses...)
+	return nil
 }

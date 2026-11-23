@@ -33,7 +33,7 @@ func (endpoint Endpoint) Reference(address string) string {
 	return Docker + "://" + strings.TrimPrefix(address, "/")
 }
 
-// Local returns the installed single-node Docker runtime. MICROSTACKS_HOST is
+// Local returns the installed Docker Swarm manager. MICROSTACKS_HOST is
 // the supported override for tests and native Linux installations.
 func Local() Endpoint {
 	if value := strings.TrimSpace(os.Getenv("MICROSTACKS_HOST")); value != "" {
@@ -100,7 +100,7 @@ func (target Target) URI() string {
 }
 
 // Resolve parses an optional docker:// prefix and separates the map name from
-// its vector path. Runtime discovery is deliberately absent in single-node mode.
+// its vector path. Runtime discovery is deliberately absent in this alpha.
 func Resolve(value string) (Target, error) {
 	value = strings.TrimSpace(value)
 	if strings.HasPrefix(value, Docker+"://") {

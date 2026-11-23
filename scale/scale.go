@@ -7,13 +7,12 @@
 package scale
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
 	stackruntime "github.com/microstacks/cli/runtime"
 	repository "github.com/microstacks/stack/hub"
-	"github.com/microstacks/stack/vector"
+	runtime "github.com/microstacks/stack/runtime"
 	"github.com/urfave/cli"
 )
 
@@ -33,13 +32,16 @@ func action(command *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	client, err := vector.Client(target.Endpoint.URL())
+	engine, err := runtime.Connect(target.Endpoint.URL())
 	if err != nil {
 		return err
 	}
-	defer client.Close()
-	ctx := context.Background()
-	mapping, _, _, err := vector.ParseTarget(ctx, client, target.Address())
+	defer engine.Close()
+	maps, err := engine.Maps()
+	if err != nil {
+		return err
+	}
+	mapping, err := maps.Find(target.Map)
 	if err != nil {
 		return err
 	}
@@ -50,6 +52,9 @@ func action(command *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	source := stacks[mapping.Control]
-	return vector.Scale(ctx, client, target.Address(), source.Services...)
+	source, found := stacks[mapping.Control]
+	if !found {
+		return fmt.Errorf("block stack %s not found at %s", mapping.Control, mapping.Location)
+	}
+	return engine.Scale(target.Address(), source)
 }

@@ -8,7 +8,6 @@ package diff
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	stackruntime "github.com/microstacks/cli/runtime"
 	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
+	runtime "github.com/microstacks/stack/runtime"
 	"github.com/microstacks/stack/vector"
 	"github.com/urfave/cli"
 )
@@ -60,14 +60,13 @@ func action(command *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	client, err := vector.Client(target.Endpoint.URL())
+	engine, err := runtime.Connect(target.Endpoint.URL())
 	if err != nil {
 		return err
 	}
-	defer client.Close()
+	defer engine.Close()
 
-	ctx := context.Background()
-	maps, err := vector.List(ctx, client)
+	maps, err := engine.Maps()
 	if err != nil {
 		return err
 	}
@@ -87,7 +86,7 @@ func action(command *cli.Context) error {
 	if !found {
 		return fmt.Errorf("block stack %s not found at %s", mapping.Control, mapping.Location)
 	}
-	projections, err := (vector.Model{Context: ctx, Client: client, Map: mapping, Sources: source.Services}).Project()
+	projections, err := engine.Project(mapping, source)
 	if err != nil {
 		return err
 	}

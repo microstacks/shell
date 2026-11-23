@@ -6,19 +6,20 @@ Change License: MPL-2.0 (see LICENSE). -->
 # Microstacks CLI
 
 `stack` builds hierarchical Block Stacks on the filesystem and deploys them as
-Vector Maps on one Docker host. Dependencies use stable loopback endpoints, so
+Vector Maps on Docker Swarm. Dependencies use stable loopback endpoints, so
 the application describes its topology without Docker addresses or a service
 registry.
 
-This is an alpha release for evaluation. It supports a single Docker Swarm
-manager on Linux and the Microstacks Docker VM on macOS. Kubernetes,
-multi-host scheduling, cross-cloud binding, and service mobility are not part
-of this release.
+This is an alpha release for evaluation. It supports single-node and
+multi-node Docker Swarms on a trusted network. The Microstacks Docker VM on
+macOS remains the default local runtime. Kubernetes, cross-cloud binding, NAT
+traversal, and service mobility are not part of this release.
 
 ## Requirements
 
 - Docker Engine 27 or newer
-- a single-node Swarm (`docker swarm init`)
+- a Docker Swarm manager
+- a reachable Docker API on each worker selected by `stack snap`
 - Go 1.24 or newer when building from source
 
 The macOS installer provides the Docker VM and configures the local
@@ -109,6 +110,35 @@ stack scale wordpress.microstacks.local/mysql
 stack snap -r wordpress.microstacks.local/mysql
 ```
 
+## Multi-node
+
+Microstacks does not create or join the Swarm. Form the cluster with Docker,
+then record each worker API endpoint on its Swarm node:
+
+```sh
+docker node update \
+  --label-add com.microstacks.runtime.docker.endpoint=tcp://10.45.0.2:2375 \
+  worker-1
+```
+
+Stage the Vector Map, then place each vector by node ID, hostname, or node IP:
+
+```sh
+stack deploy --stage wordpress wordpress.microstacks.local
+
+stack snap wordpress.microstacks.local manager-1
+stack snap wordpress.microstacks.local/1 manager-1
+stack snap wordpress.microstacks.local/mysql/1 worker-1
+```
+
+Omitting `NODE` selects the Swarm manager. `-r` applies the placement to every
+staged vector beneath the given map or path. Before starting a vector,
+Microstacks pulls the workload image and prepares the selected node through
+its Docker API.
+
+Do not publish an unauthenticated Docker API. The alpha expects every node API
+to be protected and reachable only from the trusted management network.
+
 Remove the Vector Map and the filesystem definition independently:
 
 ```sh
@@ -136,7 +166,7 @@ Vector Map commands operate on the configured local Docker runtime:
 | --- | --- |
 | `deploy` | Schedule and start a Block Stack |
 | `scale` | Add one staged vector to a vector path |
-| `snap` | Start staged vectors |
+| `snap` | Start staged vectors on a selected Swarm node |
 | `upgrade` | Reconcile vectors with their Block Stack |
 | `diff` | Compare a vector with its Block Stack |
 | `ps` | List Vector Maps and vectors |
@@ -170,8 +200,20 @@ launch/
 ```sh
 go test ./...
 go vet ./...
-MICROSTACKS_E2E=1 go test ./e2e -v
+MICROSTACKS_E2E=1 \
+MICROSTACKS_E2E_MULTI=1 \
+MICROSTACKS_E2E_EXAMPLES=1 \
+  go test ./e2e -v -count=1 -timeout 45m
 ```
+
+Load the runtime supplied with the alpha before running the E2E suite.
+The suite provisions disposable Docker-in-Docker Swarms and covers
+filesystem composition rules, lifecycle and reconciliation, virtual service
+and transport addresses, relative and absolute component routes, component
+selection after scaling, WordPress with MySQL, worker placement, and scaled
+dependencies split across nodes. The example group additionally validates Redis
+replication, Redis Cluster, MongoDB replication, and MongoDB sharding. Open WebUI
+is excluded because it requires a local model workload.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 

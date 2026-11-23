@@ -8,7 +8,7 @@
 
 set -eu
 
-version=${MICROSTACKS_VERSION:-v0.1.0-alpha.1}
+version=${MICROSTACKS_VERSION:-v0.1.0-alpha.2}
 prefix=${MICROSTACKS_PREFIX:-/usr/local}
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/microstacks-install.XXXXXX")
 
@@ -70,7 +70,7 @@ cat <<'MESSAGE'
 
 Microstacks CLI installed.
 
-This alpha requires the single-node runtime bundle supplied with your alpha
+This alpha requires the Docker runtime bundle supplied with your alpha
 invitation. Start that runtime, then verify it with:
 
   stack ps

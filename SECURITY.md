@@ -5,7 +5,7 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Security Policy
 
-This alpha is intended for a trusted single Docker host. Never publish an
+This alpha is intended for a trusted Docker Swarm. Never publish an
 unauthenticated Docker API or Microstacks control endpoint to an untrusted
 network.
 
