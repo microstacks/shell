@@ -37,7 +37,7 @@ jobs:
             for arch in amd64 arm64; do
               name=stack-${os}-${arch}
               GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
-                -ldflags "-s -w -X github.com/microstacks/cli/version.Version=${VERSION#v}" \
+                -ldflags "-s -w -X github.com/microstacks/shell/version.Version=${VERSION#v}" \
                 -o "$name" .
               sha256sum "$name" > "$name.sha256"
             done

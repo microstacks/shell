@@ -4,7 +4,7 @@
 // Change Date: Four years after first public distribution of this version under BUSL-1.1.
 // Change License: MPL-2.0 (see LICENSE).
 
-module github.com/microstacks/cli
+module github.com/microstacks/shell
 
 go 1.24.0
 

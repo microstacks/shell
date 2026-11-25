@@ -38,9 +38,9 @@ esac
 
 asset=stack-${system}-${architecture}
 if [ "$version" = latest ]; then
-	base=https://github.com/microstacks/cli/releases/latest/download
+	base=https://github.com/microstacks/shell/releases/latest/download
 else
-	base=https://github.com/microstacks/cli/releases/download/${version}
+	base=https://github.com/microstacks/shell/releases/download/${version}
 fi
 
 printf 'Downloading %s...\n' "$asset"

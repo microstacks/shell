@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microstacks/cli/source"
+	"github.com/microstacks/shell/source"
 	"github.com/microstacks/stack/block"
 )
 

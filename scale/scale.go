@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 
-	stackruntime "github.com/microstacks/cli/runtime"
+	stackruntime "github.com/microstacks/shell/runtime"
 	repository "github.com/microstacks/stack/hub"
 	runtime "github.com/microstacks/stack/runtime"
 	"github.com/urfave/cli"

@@ -136,6 +136,9 @@ staged vector beneath the given map or path. Before starting a vector,
 Microstacks pulls the workload image and prepares the selected node through
 its Docker API.
 
+When moving from an earlier alpha build, stop the previous runtime agent on
+each node and recreate its Vector Maps.
+
 Do not publish an unauthenticated Docker API. The alpha expects every node API
 to be protected and reachable only from the trusted management network.
 
@@ -193,7 +196,7 @@ The module replacement in `go.mod` selects the sibling `stack` checkout:
 
 ```text
 launch/
-|-- cli/
+|-- shell/
 `-- stack/
 ```
 

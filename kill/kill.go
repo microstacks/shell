@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	dockerclient "github.com/docker/docker/client"
-	stackruntime "github.com/microstacks/cli/runtime"
+	stackruntime "github.com/microstacks/shell/runtime"
 	"github.com/microstacks/stack/block"
 	"github.com/microstacks/stack/vector"
 	"github.com/urfave/cli"

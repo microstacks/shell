@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/microstacks/cli/source"
+	"github.com/microstacks/shell/source"
 	"github.com/microstacks/stack/block"
 	filesystem "github.com/microstacks/stack/hub"
 	"github.com/urfave/cli"

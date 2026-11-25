@@ -11,7 +11,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/microstacks/cli/target"
+	"github.com/microstacks/shell/target"
 	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
 	"github.com/urfave/cli"

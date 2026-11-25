@@ -24,7 +24,7 @@ func TestApplicationExamples(t *testing.T) {
 	cluster := provision(t, image)
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
-		"MICROSTACKS_INIT_IMAGE="+image,
+		"MICROSTACKS_OVERLAY_IMAGE="+image,
 	)
 
 	t.Run("RedisReplicaSet", func(t *testing.T) {
@@ -51,7 +51,7 @@ func TestOpenWebUIExample(t *testing.T) {
 	cluster := provision(t, image)
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
-		"MICROSTACKS_INIT_IMAGE="+image,
+		"MICROSTACKS_OVERLAY_IMAGE="+image,
 	)
 	openwebui(t, binary, environment, cluster)
 }

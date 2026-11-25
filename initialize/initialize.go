@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/microstacks/cli/source"
-	"github.com/microstacks/cli/spec"
+	"github.com/microstacks/shell/source"
+	"github.com/microstacks/shell/spec"
 	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
 	"github.com/urfave/cli"

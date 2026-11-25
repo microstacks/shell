@@ -28,7 +28,7 @@ func TestSingleNodeCapabilities(t *testing.T) {
 	cluster := provision(t, image)
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
-		"MICROSTACKS_INIT_IMAGE="+image,
+		"MICROSTACKS_OVERLAY_IMAGE="+image,
 	)
 
 	t.Run("FilesystemComposition", func(t *testing.T) {
@@ -273,7 +273,7 @@ func TestMultiNodePlacement(t *testing.T) {
 	domain := fmt.Sprintf("multi-%d.microstacks.local", time.Now().UnixNano())
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
-		"MICROSTACKS_INIT_IMAGE="+image,
+		"MICROSTACKS_OVERLAY_IMAGE="+image,
 	)
 	run := runner{binary: binary, directory: workspace, environment: environment}
 	second := fmt.Sprintf("multi-second-%d.microstacks.local", time.Now().UnixNano())
@@ -472,12 +472,12 @@ func container(t *testing.T, manager, mapping, path, kind string, index int) str
 
 func bootstrap(t *testing.T) string {
 	t.Helper()
-	image := strings.TrimSpace(os.Getenv("MICROSTACKS_E2E_INIT_IMAGE"))
+	image := strings.TrimSpace(os.Getenv("MICROSTACKS_E2E_OVERLAY_IMAGE"))
 	if image == "" {
-		image = "microstacks/init:0.1.0-alpha.2"
+		image = "microstacks/overlay:0.1.0-alpha.2"
 	}
 	if _, err := command(time.Minute, "docker", "image", "inspect", image); err != nil {
-		t.Skipf("load the private init image %s before running this test: %v", image, err)
+		t.Skipf("load the Overlay image %s before running this test: %v", image, err)
 	}
 	return image
 }
@@ -519,7 +519,7 @@ func provision(t *testing.T, image string) testbed {
 		})
 	}
 
-	tarball := filepath.Join(t.TempDir(), "init.tar")
+	tarball := filepath.Join(t.TempDir(), "overlay.tar")
 	dock(t, 2*time.Minute, "image", "save", "-o", tarball, image)
 	dock(t, 2*time.Minute, "-H", manager, "image", "load", "-i", tarball)
 	dock(t, 2*time.Minute, "-H", worker, "image", "load", "-i", tarball)

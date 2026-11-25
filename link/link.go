@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/microstacks/cli/cast"
-	"github.com/microstacks/cli/source"
+	"github.com/microstacks/shell/cast"
+	"github.com/microstacks/shell/source"
 	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
 	links "github.com/microstacks/stack/link"

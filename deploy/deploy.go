@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	discovery "github.com/microstacks/cli/runtime"
+	discovery "github.com/microstacks/shell/runtime"
 	repository "github.com/microstacks/stack/hub"
 	stackruntime "github.com/microstacks/stack/runtime"
 	"github.com/urfave/cli"

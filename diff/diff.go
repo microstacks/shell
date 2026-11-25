@@ -14,7 +14,7 @@ import (
 	"sort"
 
 	swarmtypes "github.com/docker/docker/api/types/swarm"
-	stackruntime "github.com/microstacks/cli/runtime"
+	stackruntime "github.com/microstacks/shell/runtime"
 	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
 	runtime "github.com/microstacks/stack/runtime"

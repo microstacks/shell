@@ -21,8 +21,8 @@ import (
 	"github.com/distribution/reference"
 	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
-	"github.com/microstacks/cli/engine"
-	stackruntime "github.com/microstacks/cli/runtime"
+	"github.com/microstacks/shell/engine"
+	stackruntime "github.com/microstacks/shell/runtime"
 	"github.com/microstacks/stack/block"
 	"github.com/urfave/cli"
 )

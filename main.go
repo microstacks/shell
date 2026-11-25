@@ -12,7 +12,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/microstacks/cli/app"
+	"github.com/microstacks/shell/app"
 )
 
 func main() {

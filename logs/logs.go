@@ -17,8 +17,8 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/pkg/stdcopy"
-	"github.com/microstacks/cli/engine"
-	stackruntime "github.com/microstacks/cli/runtime"
+	"github.com/microstacks/shell/engine"
+	stackruntime "github.com/microstacks/shell/runtime"
 	"github.com/microstacks/stack/block"
 	"github.com/microstacks/stack/vector"
 	"github.com/urfave/cli"
