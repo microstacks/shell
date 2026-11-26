@@ -8,6 +8,7 @@ package e2e
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,18 +40,36 @@ func bindings(t *testing.T, binary string, environment []string, cluster testbed
 	nginx := container(t, cluster.manager, domain, "/nginx", "component", 1)
 	tcp := container(t, cluster.manager, domain, "/tcp", "service", 1)
 
-	socket(t, cluster.manager, v4, 4110, false)
-	socket(t, cluster.manager, nginx, 80, true)
-	logs := dock(t, time.Minute, "-H", cluster.manager, "logs", nginx)
-	if strings.Contains(logs, "bind() to [::]:80 failed") {
-		t.Fatalf("dual-stack nginx reported an IPv6 bind failure:\n%s", logs)
-	}
+	t.Run("IPv4AndDualStack", func(t *testing.T) {
+		socket(t, cluster.manager, v4, 4110, false)
+		socket(t, cluster.manager, nginx, 80, true)
+		logs := dock(t, time.Minute, "-H", cluster.manager, "logs", nginx)
+		if strings.Contains(logs, "bind() to [::]:80 failed") {
+			t.Fatalf("dual-stack nginx reported an IPv6 bind failure:\n%s", logs)
+		}
+	})
 
-	client := strings.TrimSpace(dock(t, time.Minute,
-		"-H", cluster.manager, "run", "-d", "--rm", "--network", "container:"+root,
-		"alpine:3.22", "sh", "-c", "while true; do wget -q -T 2 -O- http://127.0.0.1:4111/ >/dev/null 2>&1 || true; sleep 1; done"))
-	t.Cleanup(func() { _, _ = command(time.Minute, "docker", "-H", cluster.manager, "rm", "-f", client) })
-	preserved(t, cluster.manager, tcp, 4111)
+	t.Run("TCPSource", func(t *testing.T) {
+		client := strings.TrimSpace(dock(t, time.Minute,
+			"-H", cluster.manager, "run", "-d", "--rm", "--network", "container:"+root,
+			"alpine:3.22", "sh", "-c", "while true; do wget -q -T 2 -O- http://127.0.0.1:4111/ >/dev/null 2>&1 || true; sleep 1; done"))
+		t.Cleanup(func() { _, _ = command(time.Minute, "docker", "-H", cluster.manager, "rm", "-f", client) })
+		preserved(t, cluster.manager, tcp, 4111)
+	})
+
+	t.Run("HTTPProxySource", func(t *testing.T) {
+		request(t, cluster.manager, root, "/v4/check", " /check")
+		pattern := regexp.MustCompile(`socket: dial backend ok [^ ]+ for virtual [^ ]+ .* local=([0-9.]+):[0-9]+ remote=[0-9.]+:4110`)
+		wait(t, time.Minute, func() (string, error) {
+			logs, err := command(15*time.Second, "docker", "-H", cluster.manager, "logs", v4)
+			for _, match := range pattern.FindAllStringSubmatch(logs, -1) {
+				if address := net.ParseIP(match[1]); err == nil && address != nil && !address.IsLoopback() {
+					return logs, nil
+				}
+			}
+			return logs, fmt.Errorf("HTTP backend did not use a non-loopback source: %v", err)
+		})
+	})
 
 	run.expect(t, 2*time.Minute, "kill", "-r", domain)
 	run.expect(t, time.Minute, "rm", "-r", "bindings")

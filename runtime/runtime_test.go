@@ -6,7 +6,30 @@
 
 package runtime
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
+
+func TestLocalPrecedence(t *testing.T) {
+	t.Setenv("MICROSTACKS_HOST", " tcp://127.0.0.1:1983 ")
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:2375")
+	if endpoint := Local().URL(); endpoint != "tcp://127.0.0.1:1983" {
+		t.Fatalf("explicit runtime = %q", endpoint)
+	}
+	t.Setenv("MICROSTACKS_HOST", "")
+	if endpoint := Local().URL(); endpoint != "tcp://127.0.0.1:2375" {
+		t.Fatalf("Docker runtime = %q", endpoint)
+	}
+	t.Setenv("DOCKER_HOST", "")
+	want := ""
+	if runtime.GOOS == "darwin" {
+		want = "tcp://127.0.6.7:1983"
+	}
+	if endpoint := Local().URL(); endpoint != want {
+		t.Fatalf("platform runtime = %q, want %q", endpoint, want)
+	}
+}
 
 func TestDomainUsesLocalNamespace(t *testing.T) {
 	got, err := Domain("wordpress")

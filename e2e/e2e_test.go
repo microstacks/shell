@@ -8,6 +8,7 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,6 +27,7 @@ func TestSingleNodeCapabilities(t *testing.T) {
 	binary := build(t)
 	image := bootstrap(t)
 	cluster := provision(t, image)
+	prefetch(t, cluster, "caddy:2", "alpine:3.22", "nginx:alpine", "redis:alpine", "mysql:8.4", "wordpress:latest")
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
@@ -34,14 +36,47 @@ func TestSingleNodeCapabilities(t *testing.T) {
 	t.Run("FilesystemComposition", func(t *testing.T) {
 		filesystem(t, binary, environment)
 	})
+	t.Run("BasicContracts", func(t *testing.T) {
+		basic(t, binary, environment, cluster)
+	})
+	t.Run("CompositionContracts", func(t *testing.T) {
+		composition(t, binary, environment)
+	})
+	t.Run("DependencyCycles", func(t *testing.T) {
+		cycles(t, binary, environment)
+	})
+	t.Run("ServiceRoot", func(t *testing.T) {
+		serviceRoot(t, binary, environment)
+	})
+	t.Run("LateDependency", func(t *testing.T) {
+		late(t, binary, environment, cluster)
+	})
+	t.Run("DeploymentContracts", func(t *testing.T) {
+		deployment(t, binary, environment, cluster)
+	})
+	t.Run("LinksAndRemoval", func(t *testing.T) {
+		links(t, binary, environment)
+	})
 	t.Run("VectorLifecycle", func(t *testing.T) {
-		lifecycle(t, binary, environment)
+		vectorLifecycle(t, binary, environment)
+	})
+	t.Run("DiffTopology", func(t *testing.T) {
+		drift(t, binary, environment)
+	})
+	t.Run("InventoryAndTeardown", func(t *testing.T) {
+		inventory(t, binary, environment, cluster)
 	})
 	t.Run("AddressVirtualizationAndRoutes", func(t *testing.T) {
 		routes(t, binary, environment, cluster)
 	})
+	t.Run("Ingress", func(t *testing.T) {
+		ingress(t, binary, environment, cluster)
+	})
 	t.Run("KernelBindings", func(t *testing.T) {
 		bindings(t, binary, environment, cluster)
+	})
+	t.Run("DockerStartup", func(t *testing.T) {
+		startup(t, binary, environment, cluster)
 	})
 	t.Run("WordPressMySQL", func(t *testing.T) {
 		wordpress(t, binary, environment, cluster)
@@ -80,6 +115,7 @@ func filesystem(t *testing.T, binary string, environment []string) {
 	run.expect(t, time.Minute, "import", "redis:alpine", "services/")
 	run.expect(t, time.Minute, "import", "alpine:3.22", "services/worker", "--", "sleep", "infinity")
 	run.reject(t, time.Minute, "mount", "nginx:alpine", "services/admin")
+	contains(t, run.expect(t, time.Minute, "inspect", "services/"), `"type": "service"`)
 
 	run.expect(t, time.Minute, "map", "caddy:2", "conflict")
 	run.expect(t, time.Minute, "mount", "alpine:3.22", "conflict/", "--", "sleep", "infinity")
@@ -91,71 +127,6 @@ func filesystem(t *testing.T, binary string, environment []string) {
 	}
 }
 
-func lifecycle(t *testing.T, binary string, environment []string) {
-	t.Helper()
-	workspace := t.TempDir()
-	domain := fmt.Sprintf("life-%d.microstacks.local", time.Now().UnixNano())
-	run := runner{binary: binary, directory: workspace, environment: environment}
-	t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
-
-	run.expect(t, time.Minute, "map", "caddy:2", "life", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
-	run.expect(t, time.Minute, "mount", "--http-port", "80", "nginx:alpine", "life/")
-	run.expect(t, time.Minute, "import", "redis:alpine", "life/redis")
-
-	run.expect(t, 3*time.Minute, "deploy", "--stage", "life", domain)
-	staged := run.expect(t, time.Minute, "ps", "-r", domain)
-	if strings.Count(staged, "staged") < 3 {
-		t.Fatalf("staged deployment does not contain three staged vectors:\n%s", staged)
-	}
-	run.expect(t, 5*time.Minute, "snap", "-r", domain)
-	wait(t, 3*time.Minute, func() (string, error) {
-		output, err := run.execute(30*time.Second, "ps", "-r", domain)
-		if err != nil || strings.Count(output, "running") < 3 {
-			return output, fmt.Errorf("vectors are not running: %w", err)
-		}
-		return output, nil
-	})
-	clean := run.expect(t, time.Minute, "diff", domain)
-	if !strings.Contains(clean, "No differences") {
-		t.Fatalf("clean vector map differs from its Block Stack:\n%s", clean)
-	}
-
-	run.expect(t, 2*time.Minute, "scale", domain+"/")
-	run.expect(t, 5*time.Minute, "snap", domain+"/2")
-	waitRunning(t, run, domain+"/", 2)
-
-	run.expect(t, time.Minute, "update", "--env-add", "ALPHA=2", "life/")
-	changed := run.reject(t, time.Minute, "diff", domain)
-	if !strings.Contains(changed, "changed") {
-		t.Fatalf("diff did not report the changed root vector:\n%s", changed)
-	}
-	run.expect(t, 3*time.Minute, "upgrade", domain+"/2")
-	changed = run.reject(t, time.Minute, "diff", domain)
-	if !strings.Contains(changed, domain+"/1") || strings.Contains(changed, domain+"/2") {
-		t.Fatalf("individual upgrade did not isolate vector two:\n%s", changed)
-	}
-	run.expect(t, 3*time.Minute, "upgrade", domain+"/")
-	clean = run.expect(t, time.Minute, "diff", domain)
-	if !strings.Contains(clean, "No differences") {
-		t.Fatalf("upgraded vector map still differs:\n%s", clean)
-	}
-
-	run.expect(t, 2*time.Minute, "scale", domain+"/redis")
-	run.expect(t, 5*time.Minute, "snap", "-r", domain+"/redis")
-	wait(t, 3*time.Minute, func() (string, error) {
-		output, err := run.execute(30*time.Second, "ps", "-r", domain+"/redis")
-		if err != nil || !strings.Contains(output, domain+"/redis/2") {
-			return output, fmt.Errorf("scaled vector is not visible: %w", err)
-		}
-		return output, nil
-	})
-	run.expect(t, time.Minute, "logs", "--tail", "5", domain+"/redis/1")
-
-	run.expect(t, 2*time.Minute, "kill", "-r", domain)
-	run.reject(t, time.Minute, "ps", domain)
-	run.expect(t, time.Minute, "rm", "-r", "life")
-}
-
 func routes(t *testing.T, binary string, environment []string, cluster testbed) {
 	t.Helper()
 	workspace := t.TempDir()
@@ -163,33 +134,78 @@ func routes(t *testing.T, binary string, environment []string, cluster testbed) 
 	run := runner{binary: binary, directory: workspace, environment: environment}
 	t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
 
-	run.expect(t, time.Minute, "map", "caddy:2", "routes", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
-	run.expect(t, time.Minute, "mount", "--env", "NAME=root", "--endpoint", "4100/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4100, false), "alpine:3.22", "routes/")
-	run.expect(t, time.Minute, "mount", "--env", "NAME=api", "--endpoint", "4101/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4101, true), "alpine:3.22", "routes/api")
-	run.expect(t, time.Minute, "mount", "--absolute", "--env", "NAME=raw", "--endpoint", "4102/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4102, false), "alpine:3.22", "routes/raw")
-	run.expect(t, time.Minute, "mount", "--env", "NAME=a", "--endpoint", "4103/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4103, false), "alpine:3.22", "routes/a")
-	run.expect(t, time.Minute, "mount", "--env", "NAME=b", "--endpoint", "4104/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4104, false), "alpine:3.22", "routes/b")
-	run.expect(t, time.Minute, "mount", "--env", "NAME=x", "--endpoint", "4105/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4105, true), "alpine:3.22", "routes/a/x")
-	run.expect(t, time.Minute, "mount", "--absolute", "--env", "NAME=y", "--endpoint", "4106/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4106, false), "alpine:3.22", "routes/a/y")
-	run.expect(t, time.Minute, "mount", "--env", "NAME=i", "--endpoint", "4107/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4107, false), "alpine:3.22", "routes/a/x/i")
-	run.expect(t, 5*time.Minute, "deploy", "routes", domain)
-	waitRunning(t, run, domain, 9)
+	steps := checks{t: t, run: run}
+	steps.command("Map routes domain", "map", "caddy:2", "routes", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
+	for index, fixture := range []struct {
+		check, name, path string
+		absolute, scaled  bool
+	}{
+		{"Mount routes root", "root", "/", false, false},
+		{"Mount scalable route", "api", "/api", false, true},
+		{"Mount absolute root child", "raw", "/raw", true, false},
+		{"Mount routes a", "a", "/a", false, false},
+		{"Mount routes b", "b", "/b", false, false},
+		{"Mount routes a x", "x", "/a/x", false, true},
+		{"Mount absolute routes a y", "y", "/a/y", true, false},
+		{"Mount routes a x i", "i", "/a/x/i", false, false},
+	} {
+		port := 4100 + index
+		arguments := []string{"mount"}
+		if fixture.absolute {
+			arguments = append(arguments, "--absolute")
+		}
+		arguments = append(arguments, "--env", "NAME="+fixture.name, "--endpoint", fmt.Sprintf("%d/tcp", port), "--command", "sh", "--arguments", "-c", "--arguments", server(port, fixture.scaled), "alpine:3.22", "routes"+fixture.path)
+		steps.command(fixture.check, arguments...)
+	}
+	steps.command("Stage route Vector Map", "deploy", "--stage", "routes", domain)
+	steps.command("Snap routes domain", "snap", "-r", domain)
+	steps.running("Wait for route vectors", domain, 9)
 
 	root := container(t, cluster.manager, domain, "/", "component", 1)
-	request(t, cluster.manager, root, "/api/check", "api-1 /check")
-	request(t, cluster.manager, root, "/raw/check", "raw /raw/check")
-	request(t, cluster.manager, root, "/a/check", "a /check")
-	request(t, cluster.manager, root, "/b/check", "b /check")
-	request(t, cluster.manager, root, "/a/x/check", "x-1 /check")
-	request(t, cluster.manager, root, "/a/y/check", "y /y/check")
-	request(t, cluster.manager, root, "/a/x/i/check", "i /check")
-	request(t, cluster.manager, root, "/missing", "root /missing")
-	request(t, cluster.manager, root, "/a/missing", "a /missing")
-	request(t, cluster.manager, root, "/a/x/missing", "x-1 /missing")
+	a := container(t, cluster.manager, domain, "/a", "component", 1)
+	x := container(t, cluster.manager, domain, "/a/x", "component", 1)
+	for _, check := range []struct{ name, source, path, want string }{
+		{"Root reaches a", root, "/a/check", "a /check"},
+		{"Root reaches a route root slash", root, "/a/", "a /"},
+		{"Root reaches a route subpath", root, "/a/ui", "a /ui"},
+		{"Root reaches a route subpath slash", root, "/a/ui/", "a /ui/"},
+		{"Root reaches b", root, "/b/check", "b /check"},
+		{"Root falls back to root for unknown route", root, "/missing", "root /missing"},
+		{"A reaches x", a, "/x/check", "x-1 /check"},
+		{"A reaches y", a, "/y/check", "y /y/check"},
+		{"A falls back to a for unknown route", a, "/missing", "a /missing"},
+		{"X reaches i", x, "/i/check", "i /check"},
+		{"X falls back to x for unknown route", x, "/missing", "x-1 /missing"},
+		{"Root reaches scalable component", root, "/api/check", "api-1 /check"},
+		{"Root preserves absolute route", root, "/raw/check", "raw /raw/check"},
+	} {
+		steps.step(check.name, func(t *testing.T) { request(t, cluster.manager, check.source, check.path, check.want) })
+	}
+	address := advertised(t, cluster.managerName, domain)
+	for _, check := range []struct{ name, path, want string }{
+		{"Wait for external route host", "/", "root /"},
+		{"External root route", "/", "root /"},
+		{"External a route", "/a/check", "a /check"},
+		{"External a route root slash", "/a/", "a /"},
+		{"External a route subpath", "/a/ui", "a /ui"},
+		{"External a route subpath slash", "/a/ui/", "a /ui/"},
+		{"External b route", "/b/check", "b /check"},
+		{"External a x route", "/a/x/check", "x-1 /check"},
+		{"External absolute a y route", "/a/y/check", "y /y/check"},
+		{"External a x i route", "/a/x/i/check", "i /check"},
+		{"External a handles unknown child", "/a/missing", "a /missing"},
+		{"External a x handles unknown child", "/a/x/missing", "x-1 /missing"},
+	} {
+		steps.step(check.name, func(t *testing.T) { edgeRequest(t, cluster.managerName, domain, address, check.path, check.want) })
+	}
 
-	run.expect(t, 2*time.Minute, "scale", domain+"/api")
-	run.expect(t, 5*time.Minute, "snap", domain+"/api/2")
-	waitRunning(t, run, domain+"/api", 2)
+	steps.command("Scale route component", "scale", domain+"/api")
+	steps.command("Snap scaled route component", "snap", domain+"/api/2")
+	steps.running("Wait for scaled route components", domain+"/api", 2)
+	steps.step("Stable route reaches component vector one", func(t *testing.T) { edgeRequest(t, cluster.managerName, domain, address, "/api/check", "api-1 /check") })
+	steps.step("Stable route reaches component vector two", func(t *testing.T) { edgeRequest(t, cluster.managerName, domain, address, "/api/check", "api-2 /check") })
+	steps.step("Root reaches component vector one", func(t *testing.T) { request(t, cluster.manager, root, "/api/check", "api-1 /check") })
+	steps.step("Root reaches component vector two", func(t *testing.T) { request(t, cluster.manager, root, "/api/check", "api-2 /check") })
 	seen := ""
 	for attempt := 0; attempt < 60; attempt++ {
 		output, _ := command(15*time.Second, "docker", "-H", cluster.manager, "exec", root, "sh", "-c", probe("/api/check"))
@@ -221,6 +237,13 @@ func routes(t *testing.T, binary string, environment []string, cluster testbed) 
 			t.Fatalf("nested component selection did not reach %s: %q", expected, seen)
 		}
 	}
+	steps.command("List routes domain", "ls", "-r", "routes")
+	steps.includes("Routes list has root", "routes/\n")
+	steps.includes("Routes list has a", "routes/a\n")
+	steps.includes("Routes list has b", "routes/b\n")
+	steps.includes("Routes list has a x", "routes/a/x\n")
+	steps.includes("Routes list has a y", "routes/a/y\n")
+	steps.includes("Routes list has a x i", "routes/a/x/i\n")
 
 	run.expect(t, 2*time.Minute, "kill", "-r", domain)
 	run.expect(t, time.Minute, "rm", "-r", "routes")
@@ -232,27 +255,38 @@ func wordpress(t *testing.T, binary string, environment []string, cluster testbe
 	domain := fmt.Sprintf("wordpress-%d.microstacks.local", time.Now().UnixNano())
 	run := runner{binary: binary, directory: workspace, environment: environment}
 	t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
+	steps := checks{t: t, run: run}
 
-	run.expect(t, time.Minute, "map", "caddy:2", "wordpress", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
-	run.expect(t, 2*time.Minute, "mount", "--http-port", "80", "--env", "WORDPRESS_DB_HOST=127.0.0.1", "--env", "WORDPRESS_DB_NAME=wordpress", "--env", "WORDPRESS_DB_USER=root", "--env", "WORDPRESS_DB_PASSWORD=alpha", "wordpress:latest", "wordpress/")
-	run.expect(t, 2*time.Minute, "import", "--env", "MYSQL_DATABASE=wordpress", "--env", "MYSQL_ROOT_PASSWORD=alpha", "mysql:8.4", "wordpress/mysql")
-	run.expect(t, 8*time.Minute, "deploy", "wordpress", domain)
-	waitRunning(t, run, domain, 3)
+	steps.command("Map WordPress example router", "map", "caddy:2", "wordpress", "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
+	steps.command("Mount WordPress example root", "mount", "--http-port", "80", "--env", "WORDPRESS_DB_HOST=127.0.0.1", "--env", "WORDPRESS_DB_NAME=wordpress", "--env", "WORDPRESS_DB_USER=root", "--env", "WORDPRESS_DB_PASSWORD=alpha", "wordpress:latest", "wordpress/")
+	steps.command("Import WordPress example MySQL", "import", "--volume", "alpha-wordpress-data:/var/lib/mysql", "--env", "MYSQL_DATABASE=wordpress", "--env", "MYSQL_ROOT_PASSWORD=alpha", "mysql:8.4", "wordpress/mysql")
+	steps.step("Deploy WordPress example Vector Map", func(t *testing.T) {
+		run.expect(t, 8*time.Minute, "deploy", "wordpress", domain)
+	})
+	steps.step("Wait for WordPress example vectors", func(t *testing.T) {
+		waitRunning(t, run, domain, 3)
+	})
 
 	root := container(t, cluster.manager, domain, "/", "component", 1)
-	router := container(t, cluster.manager, domain, domain, "gateway", 1)
-	wait(t, 3*time.Minute, func() (string, error) {
-		return command(20*time.Second, "docker", "-H", cluster.manager, "exec", root, "php", "-r", `$m=new mysqli("127.0.0.1","root","alpha");if($m->connect_errno){fwrite(STDERR,$m->connect_error);exit(1);}echo "connected\\n";`)
+	steps.step("WordPress example reaches MySQL on loopback", func(t *testing.T) {
+		wait(t, 3*time.Minute, func() (string, error) {
+			return command(20*time.Second, "docker", "-H", cluster.manager, "exec", root, "php", "-r", `$m=new mysqli("127.0.0.1","root","alpha");if($m->connect_errno){fwrite(STDERR,$m->connect_error);exit(1);}echo "connected\\n";`)
+		})
 	})
 	slug := "microstacks-alpha"
 	content := "persisted-through-mysql"
-	dock(t, 2*time.Minute, "-H", cluster.manager, "exec", root, "php", "-r", post(domain, slug, content))
-	wait(t, time.Minute, func() (string, error) {
-		output, err := command(15*time.Second, "docker", "-H", cluster.manager, "exec", router, "sh", "-c", requestline("/?name="+slug, domain))
-		if err != nil || !strings.Contains(output, content) {
-			return output, fmt.Errorf("WordPress router did not serve persisted content: %v", err)
-		}
-		return output, nil
+	steps.step("WordPress example creates post through database", func(t *testing.T) {
+		dock(t, 2*time.Minute, "-H", cluster.manager, "exec", root, "php", "-r", post(domain, slug, content))
+	})
+	address := advertised(t, cluster.managerName, domain)
+	steps.step("WordPress example serves created post through router", func(t *testing.T) {
+		edgeRequest(t, cluster.managerName, domain, address, "/?name="+slug, content)
+	})
+
+	t.Run("PersistsAfterMySQLReplacement", func(t *testing.T) {
+		mysql := container(t, cluster.manager, domain, "/mysql", "service", 1)
+		replace(t, cluster.manager, mysql)
+		edgeRequest(t, cluster.managerName, domain, address, "/?name="+slug, content)
 	})
 
 	run.expect(t, 2*time.Minute, "kill", "-r", domain)
@@ -265,16 +299,29 @@ func TestMultiNodePlacement(t *testing.T) {
 	}
 
 	binary := build(t)
-
 	image := bootstrap(t)
-	cluster := provision(t, image)
-
-	workspace := t.TempDir()
-	domain := fmt.Sprintf("multi-%d.microstacks.local", time.Now().UnixNano())
+	cluster := provision(t, image, "worker", "peer")
+	prefetch(t, cluster, "caddy:2", "alpine:3.22", "redis:alpine")
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
 	)
+	t.Run("ManagerAndWorker", func(t *testing.T) {
+		placement(t, binary, environment, cluster)
+	})
+	t.Run("WorkerToWorker", func(t *testing.T) {
+		peers(t, binary, environment, cluster)
+	})
+	t.Run("MapsOnEachWorker", func(t *testing.T) {
+		workers(t, binary, environment, cluster)
+	})
+}
+
+func placement(t *testing.T, binary string, environment []string, cluster testbed) {
+	t.Helper()
+	worker := cluster.workers[0].name
+	workspace := t.TempDir()
+	domain := fmt.Sprintf("multi-%d.microstacks.local", time.Now().UnixNano())
 	run := runner{binary: binary, directory: workspace, environment: environment}
 	second := fmt.Sprintf("multi-second-%d.microstacks.local", time.Now().UnixNano())
 	failure := fmt.Sprintf("multi-failure-%d.microstacks.local", time.Now().UnixNano())
@@ -290,7 +337,7 @@ func TestMultiNodePlacement(t *testing.T) {
 	run.expect(t, 3*time.Minute, "deploy", "--stage", "multi", domain)
 	run.expect(t, 3*time.Minute, "snap", domain, cluster.managerName)
 	run.expect(t, 3*time.Minute, "snap", domain+"/1", cluster.managerName)
-	run.expect(t, 5*time.Minute, "snap", domain+"/redis/1", cluster.workerName)
+	run.expect(t, 5*time.Minute, "snap", domain+"/redis/1", worker)
 
 	listing := wait(t, 3*time.Minute, func() (string, error) {
 		output, err := run.execute(30*time.Second, "ps", "-r", domain)
@@ -299,8 +346,8 @@ func TestMultiNodePlacement(t *testing.T) {
 		}
 		return output, nil
 	})
-	if !line(listing, domain+"/redis/1", cluster.workerName) {
-		t.Fatalf("Redis vector is not on %s:\n%s", cluster.workerName, listing)
+	if !line(listing, domain+"/redis/1", worker) {
+		t.Fatalf("Redis vector is not on %s:\n%s", worker, listing)
 	}
 	if !line(listing, domain+"/1", cluster.managerName) {
 		t.Fatalf("component vector is not on %s:\n%s", cluster.managerName, listing)
@@ -332,7 +379,7 @@ func TestMultiNodePlacement(t *testing.T) {
 		}
 		return output, nil
 	})
-	if !line(listing, domain+"/redis/1", cluster.workerName) {
+	if !line(listing, domain+"/redis/1", worker) {
 		t.Fatalf("first Redis vector moved unexpectedly:\n%s", listing)
 	}
 	wait(t, time.Minute, func() (string, error) {
@@ -340,11 +387,11 @@ func TestMultiNodePlacement(t *testing.T) {
 	})
 
 	run.expect(t, 3*time.Minute, "deploy", "--stage", "multi", second)
-	run.expect(t, 3*time.Minute, "snap", second, cluster.workerName)
-	run.expect(t, 3*time.Minute, "snap", second+"/1", cluster.workerName)
+	run.expect(t, 3*time.Minute, "snap", second, worker)
+	run.expect(t, 3*time.Minute, "snap", second+"/1", worker)
 	run.expect(t, 3*time.Minute, "snap", second+"/redis/1", cluster.managerName)
 	secondListing := waitRunning(t, run, second, 3)
-	if !line(secondListing, second+"/1", cluster.workerName) || !line(secondListing, second+"/redis/1", cluster.managerName) {
+	if !line(secondListing, second+"/1", worker) || !line(secondListing, second+"/redis/1", cluster.managerName) {
 		t.Fatalf("second Vector Map placement is incorrect:\n%s", secondListing)
 	}
 	if strings.Contains(secondListing, second+"/redis/2") {
@@ -357,6 +404,40 @@ func TestMultiNodePlacement(t *testing.T) {
 		t.Fatalf("missing worker failure is not actionable:\n%s", failed)
 	}
 	run.expect(t, 2*time.Minute, "kill", "-r", failure)
+}
+
+func peers(t *testing.T, binary string, environment []string, cluster testbed) {
+	t.Helper()
+	current := example(t, binary, environment, "peers")
+	defer current.cleanup()
+	run, domain := current.run, current.domain
+	worker, peer := cluster.workers[0], cluster.workers[1]
+	id := strings.TrimSpace(dock(t, time.Minute, "-H", cluster.manager, "node", "inspect", "-f", "{{.ID}}", worker.name))
+	address := strings.TrimSpace(dock(t, time.Minute, "-H", cluster.manager, "node", "inspect", "-f", "{{.Status.Addr}}", peer.name))
+
+	run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
+	run.expect(t, time.Minute, "mount", "--env", "NAME=peer-root", "--endpoint", "4100/tcp", "--command", "sh", "--arguments", "-c", "--arguments", server(4100, false), "alpine:3.22", current.control+"/")
+	run.expect(t, time.Minute, "import", "redis:alpine", current.control+"/redis")
+	current.stage()
+	run.reject(t, time.Minute, "snap", domain, "tcp://"+address+":2375")
+	run.expect(t, 5*time.Minute, "snap", domain+"/1", id)
+	run.expect(t, 5*time.Minute, "snap", domain+"/redis/1", peer.name)
+	run.expect(t, 5*time.Minute, "snap", domain, address)
+	listing := waitRunning(t, run, domain, 3)
+	if !line(listing, domain+"/1", worker.name) || !line(listing, domain+"/redis/1", peer.name) {
+		t.Fatalf("worker placement differs from the requested split:\n%s", listing)
+	}
+
+	root := container(t, cluster.manager, domain, "/", "component", 1)
+	router := container(t, cluster.manager, domain, domain, "gateway", 1)
+	request(t, peer.endpoint, router, "/check", "peer-root /check")
+	wait(t, time.Minute, func() (string, error) {
+		output, err := command(10*time.Second, "docker", "-H", worker.endpoint, "exec", root, "sh", "-c", `printf 'PING\r\n' | nc -w 3 127.0.0.1 6379`)
+		if err != nil || !strings.Contains(output, "+PONG") {
+			return output, fmt.Errorf("worker cannot reach its peer's Redis vector: %v", err)
+		}
+		return output, nil
+	})
 }
 
 func build(t *testing.T) string {
@@ -470,73 +551,125 @@ func container(t *testing.T, manager, mapping, path, kind string, index int) str
 	return container
 }
 
+func replace(t *testing.T, manager, current string) {
+	t.Helper()
+	service := owner(t, manager, current)
+	dock(t, time.Minute, "-H", manager, "service", "update", "--detach=true", "--force", service)
+	replacement(t, manager, service, current)
+}
+
+func owner(t *testing.T, manager, container string) string {
+	t.Helper()
+	return strings.TrimSpace(dock(t, time.Minute, "-H", manager, "inspect", "-f", `{{index .Config.Labels "com.docker.swarm.service.id"}}`, container))
+}
+
+func replacement(t *testing.T, manager, service, current string) {
+	t.Helper()
+	wait(t, 3*time.Minute, func() (string, error) {
+		output, err := command(15*time.Second, "docker", "-H", manager, "ps", "--no-trunc", "-q", "--filter", "label=com.docker.swarm.service.id="+service)
+		replacement := strings.TrimSpace(output)
+		if err != nil || replacement == "" || strings.Contains(replacement, current) {
+			return output, fmt.Errorf("waiting for replacement task: %v", err)
+		}
+		return output, nil
+	})
+}
+
 func bootstrap(t *testing.T) string {
 	t.Helper()
 	image := strings.TrimSpace(os.Getenv("MICROSTACKS_E2E_OVERLAY_IMAGE"))
 	if image == "" {
 		image = "microstacks/overlay:0.1.0-alpha.2"
 	}
-	if _, err := command(time.Minute, "docker", "image", "inspect", image); err != nil {
-		t.Skipf("load the Overlay image %s before running this test: %v", image, err)
+	if output, err := command(time.Minute, "docker", "image", "inspect", image); err != nil {
+		t.Fatalf("load the runtime image %s before running this suite: %v\n%s", image, err, output)
 	}
 	return image
 }
 
 type testbed struct {
 	manager     string
-	worker      string
 	managerName string
-	workerName  string
+	workers     []node
 }
 
-func provision(t *testing.T, image string) testbed {
+type node struct {
+	name     string
+	endpoint string
+}
+
+func prefetch(t *testing.T, cluster testbed, images ...string) {
+	t.Helper()
+	if os.Getenv("MICROSTACKS_E2E_PREFETCH") != "1" {
+		return
+	}
+	nodes := append([]node{{name: cluster.managerName, endpoint: cluster.manager}}, cluster.workers...)
+	for _, current := range nodes {
+		for _, image := range images {
+			t.Logf("Pulling fixture %s on %s", image, current.name)
+			dock(t, 5*time.Minute, "-H", current.endpoint, "pull", image)
+		}
+	}
+}
+
+func provision(t *testing.T, image string, roles ...string) testbed {
 	t.Helper()
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	network := "microstacks-alpha-" + suffix
 	managerName := "microstacks-manager-" + suffix
-	workerName := "microstacks-worker-" + suffix
+	names := []string{managerName}
+	for _, role := range roles {
+		names = append(names, "microstacks-"+role+"-"+suffix)
+	}
 	dind := strings.TrimSpace(os.Getenv("MICROSTACKS_E2E_DIND_IMAGE"))
 	if dind == "" {
 		dind = "docker:29-dind"
 	}
 	dock(t, 2*time.Minute, "network", "create", network)
 	t.Cleanup(func() {
-		_, _ = command(time.Minute, "docker", "rm", "-f", "-v", managerName, workerName)
+		_, _ = command(time.Minute, "docker", append([]string{"rm", "-f", "-v"}, names...)...)
 		_, _ = command(time.Minute, "docker", "network", "rm", network)
 	})
-	for _, name := range []string{managerName, workerName} {
+	var nodes []node
+	for _, name := range names {
 		dock(t, 5*time.Minute,
 			"run", "-d", "--privileged", "--name", name, "--hostname", name,
 			"--network", network, "-e", "DOCKER_TLS_CERTDIR=", "-p", "127.0.0.1::2375",
 			dind, "--host=tcp://0.0.0.0:2375", "--host=unix:///var/run/docker.sock",
 		)
+		nodes = append(nodes, node{name: name, endpoint: endpoint(t, name)})
 	}
-	manager := endpoint(t, managerName)
-	worker := endpoint(t, workerName)
-	for _, current := range []string{manager, worker} {
+	manager := nodes[0].endpoint
+	for _, current := range nodes {
 		wait(t, 2*time.Minute, func() (string, error) {
-			return command(10*time.Second, "docker", "-H", current, "info")
+			return command(10*time.Second, "docker", "-H", current.endpoint, "info")
 		})
 	}
 
 	tarball := filepath.Join(t.TempDir(), "overlay.tar")
 	dock(t, 2*time.Minute, "image", "save", "-o", tarball, image)
-	dock(t, 2*time.Minute, "-H", manager, "image", "load", "-i", tarball)
-	dock(t, 2*time.Minute, "-H", worker, "image", "load", "-i", tarball)
+	for _, current := range nodes {
+		dock(t, 2*time.Minute, "-H", current.endpoint, "image", "load", "-i", tarball)
+	}
 
 	managerIP := strings.TrimSpace(dock(t, time.Minute, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", managerName))
 	dock(t, time.Minute, "-H", manager, "swarm", "init", "--advertise-addr", managerIP)
-	token := strings.TrimSpace(dock(t, time.Minute, "-H", manager, "swarm", "join-token", "-q", "worker"))
-	dock(t, time.Minute, "-H", worker, "swarm", "join", "--token", token, managerIP+":2377")
-	wait(t, time.Minute, func() (string, error) {
-		output, err := command(10*time.Second, "docker", "-H", manager, "node", "inspect", workerName, "--format", "{{.Status.State}}")
-		if err != nil || strings.TrimSpace(output) != "ready" {
-			return output, fmt.Errorf("worker is not ready: %w", err)
+	workers := nodes[1:]
+	if len(workers) > 0 {
+		token := strings.TrimSpace(dock(t, time.Minute, "-H", manager, "swarm", "join-token", "-q", "worker"))
+		for _, worker := range workers {
+			dock(t, time.Minute, "-H", worker.endpoint, "swarm", "join", "--token", token, managerIP+":2377")
+			wait(t, time.Minute, func() (string, error) {
+				output, err := command(10*time.Second, "docker", "-H", manager, "node", "inspect", worker.name, "--format", "{{.Status.State}}")
+				if err != nil || strings.TrimSpace(output) != "ready" {
+					return output, fmt.Errorf("worker %s is not ready: %v", worker.name, err)
+				}
+				return output, nil
+			})
+			dock(t, time.Minute, "-H", manager, "node", "update", "--label-add", "com.microstacks.runtime.docker.endpoint="+worker.endpoint, worker.name)
 		}
-		return output, nil
-	})
-	dock(t, time.Minute, "-H", manager, "node", "update", "--label-add", "com.microstacks.runtime.docker.endpoint="+worker, workerName)
-	return testbed{manager: manager, worker: worker, managerName: managerName, workerName: workerName}
+	}
+	return testbed{manager: manager, managerName: managerName, workers: workers}
 }
 
 func endpoint(t *testing.T, container string) string {
@@ -611,6 +744,10 @@ func (current runner) reject(t *testing.T, timeout time.Duration, arguments ...s
 	output, err := current.execute(timeout, arguments...)
 	if err == nil {
 		t.Fatalf("stack %s unexpectedly succeeded:\n%s", strings.Join(arguments, " "), output)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("stack %s could not report a rejection: %v\n%s", strings.Join(arguments, " "), err, output)
 	}
 	return output
 }

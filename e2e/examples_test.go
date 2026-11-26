@@ -22,6 +22,7 @@ func TestApplicationExamples(t *testing.T) {
 	binary := build(t)
 	image := bootstrap(t)
 	cluster := provision(t, image)
+	prefetch(t, cluster, "caddy:2", "redis:8.8.1", "redis/redisinsight:3.8.0", "haohanyang/compass-web:latest", "mongo:8.3.7", "alpine/mongosh:latest")
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
@@ -49,6 +50,7 @@ func TestOpenWebUIExample(t *testing.T) {
 	binary := build(t)
 	image := bootstrap(t)
 	cluster := provision(t, image)
+	prefetch(t, cluster, "traefik:v3.4", "ghcr.io/open-webui/open-webui:v0.6.25", "ollama/ollama:0.32.5")
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
@@ -103,23 +105,35 @@ func redisReplicaSet(t *testing.T, binary string, environment []string, cluster 
 	current := example(t, binary, environment, "redis-rs")
 	defer current.cleanup()
 
-	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
-	current.run.expect(t, 3*time.Minute, "mount", "redis/redisinsight:3.8.0", current.control+"/")
-	current.run.expect(t, 2*time.Minute, "import", "--env", "N=${INSTANCE#1}", "redis:8.8.1", current.control+"/redis", "--", "redis-server", "${N:+--replicaof}", "${N:+127.0.0.1}", "${N:+6379}")
-	current.run.expect(t, time.Minute, "import", current.control+"/redis", current.control+"/redis/redis")
+	steps := checks{t: t, run: current.run}
+	steps.command("Map Redis replica example router", "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
+	steps.command("Mount Redis replica example UI", "mount", "redis/redisinsight:3.8.0", current.control+"/")
+	steps.command("Import Redis replica example Redis", "import", "--env", "N=${INSTANCE#1}", "redis:8.8.1", current.control+"/redis", "--", "redis-server", "${N:+--replicaof}", "${N:+127.0.0.1}", "${N:+6379}")
+	steps.command("Link Redis replica example self", "import", current.control+"/redis", current.control+"/redis/redis")
 	current.stage()
-	current.run.expect(t, 2*time.Minute, "scale", current.domain+"/redis")
-	current.run.expect(t, 2*time.Minute, "scale", current.domain+"/redis")
-	current.run.expect(t, 8*time.Minute, "snap", "-r", current.domain)
-	waitRunning(t, current.run, current.domain, 5)
+	steps.command("Scale Redis replica example instance 2", "scale", current.domain+"/redis")
+	steps.command("Scale Redis replica example instance 3", "scale", current.domain+"/redis")
+	steps.step("Snap Redis replica example", func(t *testing.T) { current.run.expect(t, 8*time.Minute, "snap", "-r", current.domain) })
+	steps.running("Wait for Redis replicas", current.domain, 5)
 
 	redis := container(t, cluster.manager, current.domain, "/redis", "service", 1)
-	eventually(t, cluster.manager, redis, "master", 2*time.Minute, "redis-cli", "-h", "127.0.0.1", "ROLE")
-	eventually(t, cluster.manager, redis, "slave", 2*time.Minute, "redis-cli", "-h", "127.0.0.2", "ROLE")
-	eventually(t, cluster.manager, redis, "slave", 2*time.Minute, "redis-cli", "-h", "127.0.0.3", "ROLE")
-	current.runCommand(t, cluster.manager, redis, "redis-cli", "-h", "127.0.0.1", "SET", "microstacks:alpha", "replicated")
-	eventually(t, cluster.manager, redis, "replicated", 2*time.Minute, "redis-cli", "-h", "127.0.0.2", "GET", "microstacks:alpha")
-	eventually(t, cluster.manager, redis, "replicated", 2*time.Minute, "redis-cli", "-h", "127.0.0.3", "GET", "microstacks:alpha")
+	for _, check := range []struct{ name, address, role string }{
+		{"Redis replica example master is instance 1", "127.0.0.1", "master"},
+		{"Redis replica example instance 2 follows master", "127.0.0.2", "slave"},
+		{"Redis replica example instance 3 follows master", "127.0.0.3", "slave"},
+	} {
+		steps.step(check.name, func(t *testing.T) {
+			eventually(t, cluster.manager, redis, check.role, 2*time.Minute, "redis-cli", "-h", check.address, "ROLE")
+		})
+	}
+	steps.step("Redis replica example writes data to master", func(t *testing.T) {
+		contains(t, current.runCommand(t, cluster.manager, redis, "redis-cli", "-h", "127.0.0.1", "SET", "microstacks:alpha", "replicated"), "OK")
+	})
+	for _, index := range []int{2, 3} {
+		steps.step(fmt.Sprintf("Redis replica example reads data from replica %d", index), func(t *testing.T) {
+			eventually(t, cluster.manager, redis, "replicated", 2*time.Minute, "redis-cli", "-h", fmt.Sprintf("127.0.0.%d", index), "GET", "microstacks:alpha")
+		})
+	}
 }
 
 func redisCluster(t *testing.T, binary string, environment []string, cluster testbed) {
@@ -127,38 +141,69 @@ func redisCluster(t *testing.T, binary string, environment []string, cluster tes
 	current := example(t, binary, environment, "redis-cluster")
 	defer current.cleanup()
 
-	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
-	current.run.expect(t, 3*time.Minute, "mount", "--env", "RI_REDIS_HOST=127.0.0.1", "--env", "RI_REDIS_PORT=6379", "redis/redisinsight:3.8.0", current.control+"/")
-	current.run.expect(t, 2*time.Minute, "import", "--endpoint", "16379/tcp", "redis:8.8.1", current.control+"/redis", "--", "redis-server", "--cluster-enabled", "yes", "--appendonly", "yes", "--cluster-announce-ip", "${BIND_ADDR}")
-	current.run.expect(t, time.Minute, "import", current.control+"/redis", current.control+"/redis/redis")
+	steps := checks{t: t, run: current.run}
+	steps.command("Map Redis cluster example router", "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
+	steps.command("Mount Redis cluster example UI", "mount", "--env", "RI_REDIS_HOST=127.0.0.1", "--env", "RI_REDIS_PORT=6379", "redis/redisinsight:3.8.0", current.control+"/")
+	steps.command("Import Redis cluster example Redis", "import", "--endpoint", "16379/tcp", "redis:8.8.1", current.control+"/redis", "--", "redis-server", "--cluster-enabled", "yes", "--appendonly", "yes", "--cluster-announce-ip", "${BIND_ADDR}")
+	steps.command("Link Redis cluster example self", "import", current.control+"/redis", current.control+"/redis/redis")
+	var endpoints []string
+	for index := 1; index <= 6; index++ {
+		endpoints = append(endpoints, fmt.Sprintf("127.0.0.%d:6379", index))
+	}
+	config := []string{"mount", "--no-restart", "--require", strings.Join(endpoints, ","), "redis:8.8.1", current.control + "/config", "--", "redis-cli", "--cluster", "create"}
+	config = append(config, endpoints...)
+	config = append(config, "--cluster-replicas", "1", "--cluster-yes")
+	steps.command("Mount Redis cluster example config", config...)
+	steps.command("Link Redis cluster example config to Redis", "import", current.control+"/redis", current.control+"/config/redis")
 	current.stage()
 	for index := 2; index <= 6; index++ {
-		current.run.expect(t, 2*time.Minute, "scale", current.domain+"/redis")
+		steps.command(fmt.Sprintf("Scale Redis cluster example instance %d", index), "scale", current.domain+"/redis")
 	}
-	current.run.expect(t, 10*time.Minute, "snap", "-r", current.domain)
-	waitRunning(t, current.run, current.domain, 8)
+	steps.step("Snap Redis cluster example", func(t *testing.T) { current.run.expect(t, 10*time.Minute, "snap", "-r", current.domain) })
+	steps.running("Wait for Redis cluster vectors", current.domain, 8)
 
 	redis := container(t, cluster.manager, current.domain, "/redis", "service", 1)
-	arguments := []string{"redis-cli", "--cluster", "create"}
-	for index := 1; index <= 6; index++ {
-		arguments = append(arguments, fmt.Sprintf("127.0.0.%d:6379", index))
-	}
-	arguments = append(arguments, "--cluster-replicas", "1", "--cluster-yes")
-	eventually(t, cluster.manager, redis, "All 16384 slots covered", 3*time.Minute, arguments...)
-	eventually(t, cluster.manager, redis, "cluster_state:ok", 2*time.Minute, "redis-cli", "-c", "-h", "127.0.0.1", "cluster", "info")
-	current.runCommand(t, cluster.manager, redis, "redis-cli", "-c", "-h", "127.0.0.1", "SET", "microstacks:cluster", "distributed")
-	eventually(t, cluster.manager, redis, "distributed", time.Minute, "redis-cli", "-c", "-h", "127.0.0.1", "GET", "microstacks:cluster")
+	steps.step("Redis Cluster config completes successfully", func(t *testing.T) {
+		completed(t, cluster.manager, current.domain, "/config")
+	})
+	steps.step("Redis cluster example reaches cluster ok", func(t *testing.T) {
+		eventually(t, cluster.manager, redis, "cluster_state:ok", 2*time.Minute, "redis-cli", "-c", "-h", "127.0.0.1", "cluster", "info")
+	})
+	steps.step("Redis cluster example writes and reads routed data", func(t *testing.T) {
+		const data = `set -e
+for key in $(seq 1 90); do
+    [ "$(redis-cli -c -h 127.0.0.1 SET "alpha:$key" "cluster-value-$key")" = OK ]
+done
+redis-cli -c -h 127.0.0.1 GET alpha:90`
+		eventually(t, cluster.manager, redis, "cluster-value-90", 2*time.Minute, "sh", "-c", data)
+	})
+	steps.step("Redis cluster example distributes data across masters", func(t *testing.T) {
+		const distribution = `set -e
+masters=0
+for index in $(seq 1 6); do
+    host=127.0.0.$index
+    if [ "$(redis-cli -h "$host" ROLE | head -n 1)" = master ] && [ "$(redis-cli -h "$host" DBSIZE)" -gt 0 ]; then
+        masters=$((masters + 1))
+    fi
+done
+[ "$masters" -ge 2 ] && echo "masters-with-data=$masters"`
+		eventually(t, cluster.manager, redis, "masters-with-data=", time.Minute, "sh", "-c", distribution)
+	})
 }
 
 func mongoReplicaSet(t *testing.T, binary string, environment []string, cluster testbed) {
 	t.Helper()
 	current := example(t, binary, environment, "mongo-rs")
 	defer current.cleanup()
+	steps := checks{t: t, run: current.run}
 
 	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	current.run.expect(t, 5*time.Minute, "mount", "--require", "127.0.0.1:27017", "--env", "CW_MONGO_URI=mongodb://1.localhost:27017,2.localhost:27017,3.localhost:27017/?replicaSet=rs0", "haohanyang/compass-web", current.control+"/")
 	current.run.expect(t, 3*time.Minute, "import", "mongo:8.3.7", current.control+"/mongo", "--", "mongod", "--replSet", "rs0", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
 	current.run.expect(t, time.Minute, "import", current.control+"/mongo", current.control+"/mongo/mongo")
+	const init = `rs.initiate({_id:"rs0",members:[{_id:0,host:"1.localhost:27017"},{_id:1,host:"2.localhost:27017"},{_id:2,host:"3.localhost:27017"}]});`
+	steps.command("Import Mongo replica example config", "import", "--no-restart", "--require", "127.0.0.1:27017,127.0.0.2:27017,127.0.0.3:27017", "alpine/mongosh:latest", current.control+"/config", "--", "mongosh", "--host", "1.localhost", "--quiet", "--eval", init)
+	steps.command("Link Mongo replica example config to MongoDB", "import", current.control+"/mongo", current.control+"/config/mongo")
 	current.stage()
 	current.run.expect(t, 2*time.Minute, "scale", current.domain+"/mongo")
 	current.run.expect(t, 2*time.Minute, "scale", current.domain+"/mongo")
@@ -166,19 +211,46 @@ func mongoReplicaSet(t *testing.T, binary string, environment []string, cluster 
 	waitRunning(t, current.run, current.domain, 5)
 
 	mongo := container(t, cluster.manager, current.domain, "/mongo", "service", 1)
-	init := `rs.initiate({_id:"rs0",members:[{_id:0,host:"1.localhost:27017"},{_id:1,host:"2.localhost:27017"},{_id:2,host:"3.localhost:27017"}]}); while (!db.hello().isWritablePrimary) { sleep(500); }; print("replica-ready")`
-	eventually(t, cluster.manager, mongo, "replica-ready", 3*time.Minute, "mongosh", "--host", "1.localhost", "--quiet", "--eval", init)
-	eventually(t, cluster.manager, mongo, "SECONDARY", 3*time.Minute, "mongosh", "--host", "1.localhost", "--quiet", "--eval", `print(rs.status().members.map(m => m.stateStr).join(','))`)
+	const replica = "mongodb://1.localhost:27017,2.localhost:27017,3.localhost:27017/?replicaSet=rs0"
+	steps.step("Mongo replica config completes successfully", func(t *testing.T) {
+		completed(t, cluster.manager, current.domain, "/config")
+	})
+	steps.step("Mongo replica example reaches healthy set", func(t *testing.T) {
+		eventually(t, cluster.manager, mongo, "replica-members-ready", 3*time.Minute, "mongosh", replica, "--quiet", "--eval", `const states=rs.status().members.map(m=>m.stateStr);if(states.filter(s=>s==='SECONDARY').length===2&&states.includes('PRIMARY')) print('replica-members-ready');`)
+	})
 	write := `db=db.getSiblingDB('alpha');db.data.updateOne({_id:'microstacks'},{$set:{value:'replicated'}},{upsert:true,writeConcern:{w:'majority'}});print('write-ready')`
-	eventually(t, cluster.manager, mongo, "write-ready", 2*time.Minute, "mongosh", "--host", "1.localhost", "--quiet", "--eval", write)
+	steps.step("Mongo replica example writes data to primary", func(t *testing.T) {
+		eventually(t, cluster.manager, mongo, "write-ready", 2*time.Minute, "mongosh", replica, "--quiet", "--eval", write)
+	})
 	read := `db.getMongo().setReadPref('secondaryPreferred');print(db.getSiblingDB('alpha').data.findOne({_id:'microstacks'}).value)`
-	eventually(t, cluster.manager, mongo, "replicated", 2*time.Minute, "mongosh", "--host", "2.localhost", "--quiet", "--eval", read)
+	for _, index := range []int{2, 3} {
+		steps.step(fmt.Sprintf("Mongo replica example reads data from secondary %d", index), func(t *testing.T) {
+			address := fmt.Sprintf("mongodb://%d.localhost:27017/?directConnection=true", index)
+			eventually(t, cluster.manager, mongo, "replicated", 2*time.Minute, "mongosh", address, "--quiet", "--eval", read)
+		})
+	}
+}
+
+func completed(t *testing.T, manager, mapping, path string) {
+	t.Helper()
+	services := strings.Fields(dock(t, time.Minute, "-H", manager, "service", "ls", "-q", "--filter", "label=com.microstacks.vector.map="+mapping, "--filter", "label=com.microstacks.block.path="+path))
+	if len(services) != 1 {
+		t.Fatalf("expected one configuration service at %s, got %v", path, services)
+	}
+	wait(t, 3*time.Minute, func() (string, error) {
+		output, err := command(10*time.Second, "docker", "-H", manager, "service", "ps", "--no-trunc", "--format", "{{.CurrentState}} {{.Error}}", services[0])
+		if err != nil || !strings.HasPrefix(strings.TrimSpace(output), "Complete") {
+			return output, fmt.Errorf("configuration task did not complete: %v", err)
+		}
+		return output, nil
+	})
 }
 
 func mongoCluster(t *testing.T, binary string, environment []string, cluster testbed) {
 	t.Helper()
 	current := example(t, binary, environment, "mongo-cluster")
 	defer current.cleanup()
+	steps := checks{t: t, run: current.run}
 
 	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	current.run.expect(t, 5*time.Minute, "mount", "--require", "127.0.0.1:27017", "--env", "CW_MONGO_URI=mongodb://127.0.0.1:27017", "--http-port", "8080", "haohanyang/compass-web", current.control+"/")
@@ -204,9 +276,38 @@ func mongoCluster(t *testing.T, binary string, environment []string, cluster tes
 	query := container(t, cluster.manager, current.domain, "/query", "service", 1)
 	eventually(t, cluster.manager, query, "init-ready", 5*time.Minute, "mongosh", "--nodb", "--quiet", "--eval", mongoInit())
 	eventually(t, cluster.manager, query, "config-ready", 5*time.Minute, "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", mongoConfig())
-	eventually(t, cluster.manager, query, "shard0,shard1", 5*time.Minute, "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", `print(db.adminCommand({listShards:1}).shards.map(s=>s._id).sort().join(','))`)
-	data := `db=db.getSiblingDB('alpha');db.data.insertMany(Array.from({length:100},(_,i)=>({key:i,value:'distributed'})));print(db.data.countDocuments({value:'distributed'}))`
-	eventually(t, cluster.manager, query, "100", 3*time.Minute, "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", data)
+	for _, shard := range []string{"shard0", "shard1"} {
+		steps.step("Mongo cluster example lists "+shard, func(t *testing.T) {
+			eventually(t, cluster.manager, query, shard, time.Minute, "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", `print(db.adminCommand({listShards:1}).shards.map(s=>s._id).sort().join(','))`)
+		})
+	}
+	steps.step("Mongo cluster example writes data through mongos and verifies sharding", func(t *testing.T) {
+		eventually(t, cluster.manager, query, "shards-with-data=shard0,shard1", 3*time.Minute, "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", mongoData())
+	})
+}
+
+func mongoData() string {
+	return `const expected = ["shard0", "shard1"];
+const seen = {};
+for (let i = 0; i < 12; i++) {
+	const name = "alpha_shard_" + i;
+	const collection = db.getSiblingDB(name).items;
+	collection.updateOne({_id:"doc"}, {$set:{value:name}}, {upsert:true,writeConcern:{w:"majority"}});
+	const document = collection.findOne({_id:"doc"});
+	if (!document || document.value !== name) { throw new Error("mongos write/read failed for " + name); }
+	const metadata = db.getSiblingDB("config").databases.findOne({_id:name});
+	if (metadata && expected.includes(metadata.primary)) { seen[metadata.primary] = name; }
+	if (seen.shard0 && seen.shard1) { break; }
+}
+for (const shard of expected) {
+	const name = seen[shard];
+	if (!name) { throw new Error("no database assigned to " + shard + ": " + JSON.stringify(seen)); }
+	const port = shard === "shard0" ? 27018 : 27028;
+	const uri = "mongodb://127.0.0.1:" + port + "/?directConnection=true&readPreference=secondaryPreferred";
+	const document = new Mongo(uri).getDB(name).items.findOne({_id:"doc"});
+	if (!document || document.value !== name) { throw new Error("direct shard read failed for " + shard); }
+}
+print("shards-with-data=" + expected.join(","));`
 }
 
 func mongoInit() string {
@@ -217,7 +318,10 @@ func mongoInit() string {
 			const result = new Mongo(address).getDB("admin").runCommand({replSetInitiate:config});
 			if (result.ok || result.codeName === "AlreadyInitialized") { return; }
 			last = JSON.stringify(result);
-		} catch (error) { last = error.message; }
+		} catch (error) {
+			if (error.codeName === "AlreadyInitialized" || error.code === 23) { return; }
+			last = error.message;
+		}
 		sleep(1000);
 	}
 	throw new Error("unable to initiate replica set at " + address + ": " + last);
@@ -229,13 +333,18 @@ print("init-ready");`
 }
 
 func mongoConfig() string {
-	return `function waitForPrimary(address) {
-	const admin = new Mongo(address).getDB("admin");
+	return `function waitForPrimary(port) {
+	const members = ["127.0.0.1:" + port, "127.0.0.2:" + port];
 	for (let attempt = 0; attempt < 60; attempt++) {
-		try { if (admin.runCommand({hello:1}).isWritablePrimary) { return; } } catch (_) {}
+		for (const member of members) {
+			try {
+				const admin = new Mongo("mongodb://" + member + "/?directConnection=true&serverSelectionTimeoutMS=1000").getDB("admin");
+				if (admin.runCommand({hello:1}).isWritablePrimary) { return; }
+			} catch (_) {}
+		}
 		sleep(1000);
 	}
-	throw new Error("replica set has no primary at " + address);
+	throw new Error("replica set has no primary among " + members.join(", "));
 }
 function addShard(name, address) {
 	for (let attempt = 0; attempt < 12; attempt++) {
@@ -249,8 +358,8 @@ function addShard(name, address) {
 	}
 	throw new Error("unable to add shard " + address);
 }
-waitForPrimary("127.0.0.1:27018");
-waitForPrimary("127.0.0.1:27028");
+waitForPrimary(27018);
+waitForPrimary(27028);
 addShard("shard0", "shard0/1.localhost:27018,2.localhost:27018");
 addShard("shard1", "shard1/1.localhost:27028,2.localhost:27028");
 print("config-ready");`
