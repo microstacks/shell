@@ -12,6 +12,8 @@ import (
 	"time"
 
 	swarmtypes "github.com/docker/docker/api/types/swarm"
+	"github.com/microstacks/stack/block"
+	"github.com/microstacks/stack/vector"
 )
 
 func TestRenderKeepsVectorAtEnd(t *testing.T) {
@@ -53,29 +55,49 @@ func TestRenderKeepsVectorAtEnd(t *testing.T) {
 
 func TestRenderOrdersParentBeforeChildren(t *testing.T) {
 	output := render([]row{
-		{kind: "COMPONENT", vector: "docker://admin.home.local/10"},
-		{kind: "COMPONENT", vector: "docker://admin.home.local/2"},
-		{kind: "ROUTER", vector: "docker://admin.home.local"},
+		{kind: "COMPONENT", vector: "admin.home.local/10"},
+		{kind: "COMPONENT", vector: "admin.home.local/2"},
+		{kind: "ROUTER", vector: "admin.home.local"},
 	})
 	lines := strings.Split(strings.TrimSpace(output), "\n")
-	if !strings.HasSuffix(lines[1], "docker://admin.home.local") {
+	if !strings.HasSuffix(lines[1], "admin.home.local") {
 		t.Fatalf("router is not first:\n%s", output)
 	}
-	if !strings.HasSuffix(lines[2], "docker://admin.home.local/2") || !strings.HasSuffix(lines[3], "docker://admin.home.local/10") {
+	if !strings.HasSuffix(lines[2], "admin.home.local/2") || !strings.HasSuffix(lines[3], "admin.home.local/10") {
 		t.Fatalf("children are not in numeric order:\n%s", output)
 	}
 }
 
 func TestRenderDeduplicatesVectorsFromRuntimeAliases(t *testing.T) {
 	rows := []row{
-		{kind: "ROUTER", vector: "docker://admin.home.local"},
-		{kind: "ROUTER", vector: "docker://admin.home.local"},
-		{kind: "SERVICE", vector: "docker://admin.home.local/mysql"},
-		{kind: "SERVICE", vector: "docker://admin.home.local/mysql"},
+		{kind: "ROUTER", vector: "admin.home.local"},
+		{kind: "ROUTER", vector: "admin.home.local"},
+		{kind: "SERVICE", vector: "admin.home.local/mysql"},
+		{kind: "SERVICE", vector: "admin.home.local/mysql"},
 	}
 	lines := strings.Split(strings.TrimSpace(render(rows)), "\n")
 	if len(lines) != 3 {
 		t.Fatalf("rendered %d lines, want header and two vectors:\n%s", len(lines), render(rows))
+	}
+}
+
+func TestDependencyPathsDoNotNameAnInstance(t *testing.T) {
+	link := swarmtypes.Service{Spec: swarmtypes.ServiceSpec{Annotations: swarmtypes.Annotations{
+		Labels: map[string]string{block.LINK: "mysql"},
+	}}}
+	instances := []vector.Instance{
+		{Map: "admin.local", Type: block.GATEWAY, Block: "router", Path: "/admin.local", Index: 1},
+		{Map: "admin.local", Type: block.COMPONENT, Block: "root", Path: "/", Index: 1},
+		{Map: "admin.local", Type: block.SERVICE, Block: "mysql", Path: "/mysql", Index: 2},
+		{Map: "admin.local", Type: block.SERVICE, Block: "link", Path: "/peer", Service: link},
+	}
+	paths := destinations(instances)
+	if len(paths) != 3 || paths["router"] != "admin.local" || paths["root"] != "admin.local/" || paths["mysql"] != "admin.local/mysql" {
+		t.Fatalf("unexpected dependency targets: %v", paths)
+	}
+	output := render([]row{{kind: "SERVICE", vector: path(instances[3]), target: paths["mysql"], status: "linked"}})
+	if !strings.HasSuffix(output, "admin.local/peer -> admin.local/mysql\n") {
+		t.Fatalf("unexpected dependency row:\n%s", output)
 	}
 }
 

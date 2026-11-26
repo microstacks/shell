@@ -98,9 +98,9 @@ stack ps -r wordpress.microstacks.local
 
 ```text
 TYPE       IMAGE             NODE          NODEIP      STATUS   UPTIME  VECTOR
-ROUTER     caddy:2           Microstacks   10.45.0.1   running  ...     docker://wordpress.microstacks.local
-COMPONENT  wordpress:7.0.2   Microstacks   10.45.0.1   running  ...     docker://wordpress.microstacks.local/1
-SERVICE    mysql:9.7.1       Microstacks   10.45.0.1   running  ...     docker://wordpress.microstacks.local/mysql/1
+ROUTER     caddy:2           Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local
+COMPONENT  wordpress:7.0.2   Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local/1
+SERVICE    mysql:9.7.1       Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local/mysql/1
 ```
 
 Scale MySQL by one vector, then start the staged vector:
@@ -179,6 +179,13 @@ Vector Map commands operate on the configured local Docker runtime:
 Use `stack COMMAND --help` for command-specific flags.
 
 ## Runtime
+
+`stack info` shows the runtime, the selected API endpoint, and whether the
+endpoint is an active Swarm manager. It exits nonzero when the API is
+unavailable or the node is not ready.
+
+`stack ps` displays bare vector names and dependency paths. The
+`docker://` prefix is still accepted on input for compatibility.
 
 The CLI selects Docker in this order:
 

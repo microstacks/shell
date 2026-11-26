@@ -43,6 +43,9 @@ func TestHelpGroupsStacksAndMaps(t *testing.T) {
 	if !within(help, "Block Stack:", "Vector Map:", "map") {
 		t.Fatalf("map is not listed under the Block Stack group:\n%s", help)
 	}
+	if !within(help, "Runtime:", "GLOBAL OPTIONS:", "info") {
+		t.Fatalf("info is not listed under the Runtime group:\n%s", help)
+	}
 	for _, command := range []string{"deploy", "scale", "snap", "kill"} {
 		if !strings.Contains(strings.SplitN(help, "Vector Map:", 2)[1], "\n     "+command+" ") {
 			t.Fatalf("%s is not listed under the Vector Map group:\n%s", command, help)

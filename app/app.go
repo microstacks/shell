@@ -13,6 +13,7 @@ import (
 
 	"github.com/microstacks/shell/deploy"
 	"github.com/microstacks/shell/diff"
+	"github.com/microstacks/shell/info"
 	"github.com/microstacks/shell/initialize"
 	"github.com/microstacks/shell/inspect"
 	"github.com/microstacks/shell/kill"
@@ -66,6 +67,7 @@ func App() *cli.App {
 		group(ps.Cmd, "Vector Map"),
 		group(kill.Cmd, "Vector Map"),
 		group(logs.Cmd, "Vector Map"),
+		group(info.Cmd, "Runtime"),
 	}
 
 	app.Before = func(context *cli.Context) error {
@@ -119,6 +121,9 @@ COMMANDS:
      {{join .Names ", "}}{{"\t"}}{{.Usage}}{{end}}{{end}}
 
    Vector Map:{{range .VisibleCommands}}{{if eq .Category "Vector Map"}}
+     {{join .Names ", "}}{{"\t"}}{{.Usage}}{{end}}{{end}}
+
+   Runtime:{{range .VisibleCommands}}{{if eq .Category "Runtime"}}
      {{join .Names ", "}}{{"\t"}}{{.Usage}}{{end}}{{end}}{{end}}{{if .VisibleFlags}}
 
 GLOBAL OPTIONS:

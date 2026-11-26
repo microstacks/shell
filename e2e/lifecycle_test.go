@@ -80,6 +80,8 @@ func links(t *testing.T, binary string, environment []string) {
 		run.expect(t, 3*time.Minute, "deploy", "--stage", "first", domain)
 		listing := run.expect(t, time.Minute, "ps", "-r")
 		contains(t, listing, domain+"/1")
+		contains(t, listing, "unbound")
+		contains(t, listing, domain+"/redis")
 		if strings.Contains(listing, "provider") || strings.Contains(listing, domain+"/redis/1") {
 			t.Fatalf("staging materialized the separate provider:\n%s", listing)
 		}
@@ -98,6 +100,14 @@ func links(t *testing.T, binary string, environment []string) {
 		run.expect(t, time.Minute, "import", "cycle/redis", "cycle/redis/peer")
 		run.expect(t, time.Minute, "import", "cycle/redis", "cycle/redis")
 		contains(t, run.expect(t, time.Minute, "ls", "-r", "cycle"), "cycle/redis/peer -> cycle/redis")
+		domain := "cycle-" + current.domain
+		t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
+		run.expect(t, 3*time.Minute, "deploy", "--stage", "cycle", domain)
+		listing := run.expect(t, time.Minute, "ps", "docker://"+domain+"/redis/peer")
+		contains(t, listing, domain+"/redis/peer -> "+domain+"/redis")
+		if strings.Contains(listing, "docker://") {
+			t.Fatalf("dependency link includes a runtime prefix:\n%s", listing)
+		}
 		run.expect(t, time.Minute, "rm", "-r", "cycle")
 	})
 }

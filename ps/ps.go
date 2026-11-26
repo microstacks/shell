@@ -40,6 +40,7 @@ type nodes map[string]node
 
 type row struct {
 	kind, image, node, nodeip, status, uptime, vector string
+	target                                            string
 }
 
 func action(command *cli.Context) error {
@@ -85,31 +86,61 @@ func mapped(ctx context.Context, endpoint, notation string, recurse bool, availa
 			continue
 		}
 		handled = true
-		instances, err := mapping.List()
+		instances, err := mapping.Entries()
 		if err != nil {
 			return nil, true, err
 		}
+		paths := destinations(instances)
 		for _, current := range instances {
+			labels := current.Service.Spec.Labels
 			address := vector.VectorAddress(current.Map, current.Path, current.Type, current.Index)
+			if labels[block.LINK] != "" {
+				address = path(current)
+			}
 			if !visible(notation, current.Map, address, recurse) {
 				continue
 			}
-			status, nodeID, created, err := state(ctx, client, current.Service)
-			if err != nil {
-				return nil, true, err
-			}
-			image := ""
+			item := row{kind: blockType(current.Type), vector: address}
 			if current.Service.Spec.TaskTemplate.ContainerSpec != nil {
-				image = current.Service.Spec.TaskTemplate.ContainerSpec.Image
+				item.image = current.Service.Spec.TaskTemplate.ContainerSpec.Image
 			}
-			rows = append(rows, row{
-				kind: blockType(current.Type), image: image,
-				node: available.name(nodeID), nodeip: available.ip(nodeID), status: status,
-				uptime: formatUptime(created, time.Now()), vector: stackruntime.Local().Reference(address),
-			})
+			if labels[block.LINK] != "" {
+				item.target = paths[block.Target(labels)]
+				item.status = "unbound"
+				if item.target != "" {
+					item.status = "linked"
+				}
+				item.uptime = formatUptime(current.Service.CreatedAt, time.Now())
+			} else {
+				status, nodeID, created, err := state(ctx, client, current.Service)
+				if err != nil {
+					return nil, true, err
+				}
+				item.status = status
+				item.node, item.nodeip = available.name(nodeID), available.ip(nodeID)
+				item.uptime = formatUptime(created, time.Now())
+			}
+			rows = append(rows, item)
 		}
 	}
 	return rows, handled, nil
+}
+
+func destinations(instances []vector.Instance) map[string]string {
+	paths := map[string]string{}
+	for _, current := range instances {
+		if current.Block != "" && current.Service.Spec.Labels[block.LINK] == "" {
+			paths[current.Block] = path(current)
+		}
+	}
+	return paths
+}
+
+func path(current vector.Instance) string {
+	if current.Type == block.GATEWAY || current.Type == block.ROUTER {
+		return current.Map
+	}
+	return current.Map + "/" + strings.TrimPrefix(current.Path, "/")
 }
 
 func state(ctx context.Context, client interface {
@@ -162,7 +193,11 @@ func render(rows []row) string {
 	var output strings.Builder
 	fmt.Fprintf(&output, format, "TYPE", "IMAGE", "NODE", "NODEIP", "STATUS", "UPTIME", "VECTOR")
 	for _, current := range rows {
-		fmt.Fprintf(&output, format, current.kind, current.image, current.node, current.nodeip, current.status, current.uptime, current.vector)
+		address := current.vector
+		if current.target != "" {
+			address += " -> " + current.target
+		}
+		fmt.Fprintf(&output, format, current.kind, current.image, current.node, current.nodeip, current.status, current.uptime, address)
 	}
 	return output.String()
 }

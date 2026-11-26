@@ -31,7 +31,7 @@ func basic(t *testing.T, binary string, environment []string, cluster testbed) {
 	steps.command("Stage basic Vector Map", "deploy", "--stage", stack, domain)
 	steps.command("Snap domain gateway vector", "snap", domain)
 	steps.command("List gateway vectors", "ps", domain)
-	steps.includes("Gateway vector is listed", "docker://"+domain+"\n")
+	steps.includes("Gateway vector is listed without a runtime prefix", " "+domain+"\n")
 	steps.includes("Gateway vector uses gateway image", "caddy:2")
 	steps.excludes("Non-recursive Vector Map omits root vector", domain+"/1")
 	steps.excludes("Non-recursive Vector Map omits service vector", domain+"/mysql/1")
