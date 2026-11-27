@@ -7,7 +7,6 @@
 package ps
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -15,13 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/filters"
-	swarmtypes "github.com/docker/docker/api/types/swarm"
-	"github.com/microstacks/shell/engine"
-	stackruntime "github.com/microstacks/shell/runtime"
+	"github.com/microstacks/shell/discovery"
 	"github.com/microstacks/stack/block"
-	"github.com/microstacks/stack/vector"
+	"github.com/microstacks/stack/scheduler"
 	"github.com/urfave/cli"
 )
 
@@ -35,9 +30,6 @@ var Cmd = cli.Command{
 	},
 }
 
-type node struct{ name, ip string }
-type nodes map[string]node
-
 type row struct {
 	kind, image, node, nodeip, status, uptime, vector string
 	target                                            string
@@ -49,134 +41,37 @@ func action(command *cli.Context) error {
 		return errors.New("invalid args")
 	}
 	notation := strings.TrimSpace(command.Args().First())
-	target := stackruntime.Target{Endpoint: stackruntime.Local()}
+	target := discovery.Target{Endpoint: discovery.Local()}
 	var err error
 	if notation != "" {
-		target, err = stackruntime.Resolve(notation)
+		target, err = discovery.Resolve(notation)
 		if err != nil {
 			return err
 		}
 	}
-	ctx := context.Background()
-	rows, handled, err := mapped(ctx, target.Endpoint.URL(), target.Address(), command.Bool("recursive"), locate(ctx, target.Endpoint.URL()))
+	options := []scheduler.Listing{scheduler.Target(target.Address())}
+	if command.Bool("recursive") {
+		options = append(options, scheduler.Recursive())
+	}
+	records, matched, err := scheduler.Inventory(target.Endpoint.URL(), options...)
 	if err != nil {
 		return err
 	}
-	if notation != "" && !handled {
+	if notation != "" && !matched {
 		return fmt.Errorf("vector target %s not found", notation)
 	}
-	print(rows)
+	now := time.Now()
+	rows := make([]row, 0, len(records))
+	for _, record := range records {
+		rows = append(rows, row{
+			kind: blockType(record.Kind), image: record.Image,
+			node: record.Node, nodeip: record.IP, status: record.Status,
+			uptime: formatUptime(record.Created, now), vector: record.Address, target: record.Target,
+		})
+	}
+	fmt.Fprint(command.App.Writer, render(rows))
 	return nil
 }
-
-func mapped(ctx context.Context, endpoint, notation string, recurse bool, available nodes) ([]row, bool, error) {
-	client, err := engine.Connect(endpoint)
-	if err != nil {
-		return nil, false, err
-	}
-	defer client.Close()
-	maps, err := vector.List(ctx, client)
-	if err != nil {
-		return nil, false, err
-	}
-	handled := notation == ""
-	var rows []row
-	for _, mapping := range maps {
-		if notation != "" && notation != mapping.Name && !strings.HasPrefix(notation, mapping.Name+"/") {
-			continue
-		}
-		handled = true
-		instances, err := mapping.Entries()
-		if err != nil {
-			return nil, true, err
-		}
-		paths := destinations(instances)
-		for _, current := range instances {
-			labels := current.Service.Spec.Labels
-			address := vector.VectorAddress(current.Map, current.Path, current.Type, current.Index)
-			if labels[block.LINK] != "" {
-				address = path(current)
-			}
-			if !visible(notation, current.Map, address, recurse) {
-				continue
-			}
-			item := row{kind: blockType(current.Type), vector: address}
-			if current.Service.Spec.TaskTemplate.ContainerSpec != nil {
-				item.image = current.Service.Spec.TaskTemplate.ContainerSpec.Image
-			}
-			if labels[block.LINK] != "" {
-				item.target = paths[block.Target(labels)]
-				item.status = "unbound"
-				if item.target != "" {
-					item.status = "linked"
-				}
-				item.uptime = formatUptime(current.Service.CreatedAt, time.Now())
-			} else {
-				status, nodeID, created, err := state(ctx, client, current.Service)
-				if err != nil {
-					return nil, true, err
-				}
-				item.status = status
-				item.node, item.nodeip = available.name(nodeID), available.ip(nodeID)
-				item.uptime = formatUptime(created, time.Now())
-			}
-			rows = append(rows, item)
-		}
-	}
-	return rows, handled, nil
-}
-
-func destinations(instances []vector.Instance) map[string]string {
-	paths := map[string]string{}
-	for _, current := range instances {
-		if current.Block != "" && current.Service.Spec.Labels[block.LINK] == "" {
-			paths[current.Block] = path(current)
-		}
-	}
-	return paths
-}
-
-func path(current vector.Instance) string {
-	if current.Type == block.GATEWAY || current.Type == block.ROUTER {
-		return current.Map
-	}
-	return current.Map + "/" + strings.TrimPrefix(current.Path, "/")
-}
-
-func state(ctx context.Context, client interface {
-	TaskList(context.Context, types.TaskListOptions) ([]swarmtypes.Task, error)
-}, service swarmtypes.Service) (string, string, time.Time, error) {
-	status := "staged"
-	created := service.Meta.CreatedAt
-	filter := filters.NewArgs(filters.Arg("service", service.ID))
-	tasks, err := client.TaskList(ctx, types.TaskListOptions{Filters: filter})
-	if err != nil {
-		return "", "", time.Time{}, err
-	}
-	for _, task := range tasks {
-		if !active(task) {
-			continue
-		}
-		return strings.ToLower(string(task.Status.State)), task.NodeID, task.Status.Timestamp, nil
-	}
-	return status, "", created, nil
-}
-
-func visible(notation, mapping, address string, recurse bool) bool {
-	if notation == "" || notation == mapping {
-		return recurse || address == mapping
-	}
-	if notation == address {
-		return true
-	}
-	return recurse && strings.HasPrefix(address, strings.TrimRight(notation, "/")+"/")
-}
-
-func active(task swarmtypes.Task) bool {
-	return task.DesiredState != swarmtypes.TaskStateShutdown && task.Status.State != swarmtypes.TaskStateShutdown && task.Status.State != swarmtypes.TaskStateComplete
-}
-
-func print(rows []row) { fmt.Print(render(rows)) }
 
 func render(rows []row) string {
 	rows = ordered(unique(rows))
@@ -268,37 +163,6 @@ func formatUptime(created, now time.Time) string {
 	default:
 		return fmt.Sprintf("%ds", int(elapsed/time.Second))
 	}
-}
-
-func locate(ctx context.Context, endpoint string) nodes {
-	client, err := engine.Connect(endpoint)
-	if err != nil {
-		return nodes{}
-	}
-	defer client.Close()
-	available, err := client.NodeList(ctx, types.NodeListOptions{})
-	if err != nil {
-		return nodes{}
-	}
-	result := nodes{}
-	for _, current := range available {
-		result[current.ID] = node{name: current.Description.Hostname, ip: current.Status.Addr}
-	}
-	return result
-}
-
-func (list nodes) name(id string) string {
-	if current, found := list[id]; found {
-		return current.name
-	}
-	return id
-}
-
-func (list nodes) ip(id string) string {
-	if current, found := list[id]; found {
-		return current.ip
-	}
-	return ""
 }
 
 func max(left, right int) int {

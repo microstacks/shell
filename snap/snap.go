@@ -7,14 +7,13 @@
 package snap
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net"
 	"strings"
 
-	stackruntime "github.com/microstacks/shell/runtime"
-	"github.com/microstacks/stack/vector"
+	"github.com/microstacks/shell/discovery"
+	"github.com/microstacks/stack/scheduler"
 	"github.com/urfave/cli"
 )
 
@@ -37,22 +36,15 @@ func action(command *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	target, err := stackruntime.Resolve(command.Args().First())
+	target, err := discovery.Resolve(command.Args().First())
 	if err != nil {
 		return err
 	}
-	manager, err := vector.Client(target.Endpoint.URL())
-	if err != nil {
-		return err
-	}
-	defer manager.Close()
-	return (vector.Placement{
-		Context:   context.Background(),
-		Manager:   manager,
+	return scheduler.Snap(scheduler.Selection{
+		Endpoint:  target.Endpoint.URL(),
 		Address:   target.Address(),
-		Node:      node,
 		Recursive: command.Bool("recursive"),
-	}).Snap()
+	}, scheduler.Node(node))
 }
 
 func selector(value string) (string, error) {

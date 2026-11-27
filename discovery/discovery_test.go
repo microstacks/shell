@@ -4,7 +4,7 @@
 // Change Date: Four years after first public distribution of this version under BUSL-1.1.
 // Change License: MPL-2.0 (see LICENSE).
 
-package runtime
+package discovery
 
 import (
 	"runtime"

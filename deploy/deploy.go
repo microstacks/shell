@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	discovery "github.com/microstacks/shell/runtime"
+	"github.com/microstacks/shell/discovery"
 	repository "github.com/microstacks/stack/hub"
-	stackruntime "github.com/microstacks/stack/runtime"
+	"github.com/microstacks/stack/scheduler"
 	"github.com/urfave/cli"
 )
 
@@ -59,23 +59,23 @@ func action(command *cli.Context) error {
 		return fmt.Errorf("block stack %s not found", request.control)
 	}
 	endpoint := discovery.Local()
-	runtime, err := stackruntime.Connect(endpoint.URL())
+	engine, err := scheduler.Connect(endpoint.URL())
 	if err != nil {
 		return err
 	}
-	defer runtime.Close()
-	vectorMap, err := runtime.Schedule(
+	defer engine.Close()
+	vectorMap, err := engine.Stage(
 		source,
-		stackruntime.Name(request.name),
-		stackruntime.Address("0.0.0.0"),
-		stackruntime.Domain(request.name),
-		stackruntime.Manager(endpoint.URL()),
+		scheduler.Name(request.name),
+		scheduler.Address("0.0.0.0"),
+		scheduler.Domain(request.name),
+		scheduler.Manager(endpoint.URL()),
 	)
 	if err != nil {
 		return err
 	}
 	if !command.Bool("stage") {
-		if err := runtime.Deploy(vectorMap); err != nil {
+		if err := engine.Deploy(vectorMap); err != nil {
 			return err
 		}
 	}

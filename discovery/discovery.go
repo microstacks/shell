@@ -4,8 +4,8 @@
 // Change Date: Four years after first public distribution of this version under BUSL-1.1.
 // Change License: MPL-2.0 (see LICENSE).
 
-// Package runtime resolves Vector Map names against the local Docker runtime.
-package runtime
+// Package discovery selects the CLI endpoint and resolves Vector Map targets.
+package discovery
 
 import (
 	"fmt"

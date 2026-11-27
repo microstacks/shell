@@ -172,7 +172,7 @@ Vector Map commands operate on the configured local Docker runtime:
 
 | Command | Purpose |
 | --- | --- |
-| `deploy` | Schedule and start a Block Stack |
+| `deploy` | Stage a Block Stack as a Vector Map and start its vectors |
 | `scale` | Add one staged vector to a vector path |
 | `snap` | Start staged vectors on a selected Swarm node |
 | `upgrade` | Reconcile vectors with their Block Stack |

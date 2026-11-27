@@ -154,7 +154,7 @@ func gatewayTemplates(context *cli.Context, reference string, trailing []string)
 	if err != nil {
 		return nil, err
 	}
-	extracted := spec.Extract(metadata)
+	extracted := metadata.Templates
 	templates = append(templates, extracted...)
 	templates = append(templates, block.Env{Key: bindEnv, Value: "true"})
 	templates = append(templates, exports(extracted)...)

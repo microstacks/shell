@@ -7,23 +7,15 @@
 package spec
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/distribution/reference"
-	dockertypes "github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/microstacks/shell/engine"
-	stackruntime "github.com/microstacks/shell/runtime"
+	"github.com/microstacks/shell/discovery"
 	"github.com/microstacks/stack/block"
+	"github.com/microstacks/stack/image"
 	"github.com/urfave/cli"
 )
 
@@ -93,15 +85,15 @@ func Image(ref string) block.Image {
 	return block.Image{Name: reference.FamiliarName(named), Version: version}
 }
 
-func Decode(context *cli.Context, metadata dockertypes.ImageInspect) ([]block.Template, error) {
+func Decode(context *cli.Context, metadata image.Defaults) ([]block.Template, error) {
 	return DecodeWithTrailing(context, metadata, nil)
 }
 
-func DecodeWithTrailing(context *cli.Context, metadata dockertypes.ImageInspect, trailing []string) ([]block.Template, error) {
+func DecodeWithTrailing(context *cli.Context, metadata image.Defaults, trailing []string) ([]block.Template, error) {
 	var templates []block.Template
 	var mounts []block.Volume
 
-	templates = append(templates, Extract(metadata)...)
+	templates = append(templates, metadata.Templates...)
 
 	for _, env := range context.StringSlice("env") {
 		key, value, _ := strings.Cut(env, "=")
@@ -151,7 +143,7 @@ func DecodeWithTrailing(context *cli.Context, metadata dockertypes.ImageInspect,
 		templates = append(templates, block.Label{Key: block.RESTART, Value: block.RESTART_NONE})
 	}
 
-	for _, volume := range Override(volumes(metadata), mounts) {
+	for _, volume := range Override(metadata.Volumes, mounts) {
 		templates = append([]block.Template{volume}, templates...)
 	}
 
@@ -270,21 +262,8 @@ func Volume(notation string) (block.Volume, error) {
 	}, nil
 }
 
-func Metadata(image block.Image, urls ...string) (dockertypes.ImageInspect, error) {
-	reference := image.String()
-	for _, url := range endpoints(urls...) {
-		client, err := engine.Connect(url)
-		if err != nil {
-			continue
-		}
-		metadata, _, err := client.ImageInspectWithRaw(context.Background(), reference)
-		_ = client.Close()
-		if err == nil {
-			return metadata, nil
-		}
-	}
-
-	return remote(reference)
+func Metadata(manifest block.Image, urls ...string) (image.Defaults, error) {
+	return image.Metadata(manifest, endpoints(urls...)...)
 }
 
 func endpoints(urls ...string) []string {
@@ -297,7 +276,7 @@ func endpoints(urls ...string) []string {
 			values = append(values, url)
 		}
 	}
-	if local := stackruntime.Local().URL(); local != "" && !seen[local] {
+	if local := discovery.Local().URL(); local != "" && !seen[local] {
 		values = append(values, local)
 	}
 	return values
@@ -318,356 +297,4 @@ func Override(volumes []block.Volume, mounts []block.Volume) []block.Volume {
 		}
 	}
 	return filtered
-}
-
-func Extract(metadata dockertypes.ImageInspect) []block.Template {
-	var templates []block.Template
-	if metadata.Config == nil {
-		return templates
-	}
-
-	templates = append(templates, block.Execute{
-		Command: metadata.Config.Entrypoint,
-		Args:    metadata.Config.Cmd,
-	})
-
-	for port := range metadata.Config.ExposedPorts {
-		value := port.Int()
-		if value < 0 || value > 65535 {
-			continue
-		}
-		templates = append(templates, block.Endpoint{Port: uint16(value), Protocol: port.Proto()})
-	}
-
-	for _, env := range metadata.Config.Env {
-		parsed, ok := block.Env{}.Parse(env)
-		if !ok {
-			continue
-		}
-		templates = append(templates, parsed)
-	}
-
-	for key, value := range metadata.Config.Labels {
-		templates = append(templates, block.Label{Key: key, Value: value})
-	}
-
-	return templates
-}
-
-func volumes(metadata dockertypes.ImageInspect) []block.Volume {
-	var volumes []block.Volume
-	if metadata.Config == nil {
-		return volumes
-	}
-	for target := range metadata.Config.Volumes {
-		volumes = append(volumes, block.Volume{
-			Type:   block.Mount.Volume,
-			Source: "",
-			Target: target,
-		})
-	}
-	return volumes
-}
-
-func remote(image string) (dockertypes.ImageInspect, error) {
-	target, err := locate(image)
-	if err != nil {
-		return dockertypes.ImageInspect{}, err
-	}
-
-	client := &http.Client{}
-	token := ""
-	body, err := request(client, target.manifest(target.ref), target.repository, accept, token)
-	if challenge, ok := err.(challenge); ok {
-		token, err = authenticate(client, challenge, target.repository)
-		if err != nil {
-			return dockertypes.ImageInspect{}, err
-		}
-		body, err = request(client, target.manifest(target.ref), target.repository, accept, token)
-	}
-	if err != nil {
-		return dockertypes.ImageInspect{}, err
-	}
-
-	descriptor, err := configuration(client, target, body, token)
-	if err != nil {
-		return dockertypes.ImageInspect{}, err
-	}
-
-	body, err = request(client, target.blob(descriptor.Digest), target.repository, "", token)
-	if err != nil {
-		return dockertypes.ImageInspect{}, err
-	}
-
-	var payload config
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return dockertypes.ImageInspect{}, err
-	}
-	if payload.Config == nil {
-		payload.Config = &container.Config{}
-	}
-
-	return dockertypes.ImageInspect{
-		ID:           descriptor.Digest,
-		RepoTags:     []string{image},
-		Config:       payload.Config,
-		Architecture: payload.Architecture,
-		Os:           payload.OS,
-	}, nil
-}
-
-type registry struct {
-	registry   string
-	repository string
-	ref        string
-}
-
-func locate(image string) (registry, error) {
-	named, err := reference.ParseNormalizedNamed(image)
-	if err != nil {
-		return registry{}, err
-	}
-	named = reference.TagNameOnly(named)
-
-	ref := "latest"
-	if tagged, ok := named.(reference.NamedTagged); ok {
-		ref = tagged.Tag()
-	}
-	if canonical, ok := named.(reference.Canonical); ok {
-		ref = canonical.Digest().String()
-	}
-
-	host := reference.Domain(named)
-	if host == "docker.io" || host == "index.docker.io" {
-		host = "registry-1.docker.io"
-	}
-
-	return registry{
-		registry:   host,
-		repository: reference.Path(named),
-		ref:        ref,
-	}, nil
-}
-
-func (target registry) manifest(ref string) string {
-	return fmt.Sprintf("https://%s/v2/%s/manifests/%s", target.registry, target.repository, url.PathEscape(ref))
-}
-
-func (target registry) blob(digest string) string {
-	return fmt.Sprintf("https://%s/v2/%s/blobs/%s", target.registry, target.repository, url.PathEscape(digest))
-}
-
-type challenge map[string]string
-
-type descriptor struct {
-	MediaType string  `json:"mediaType"`
-	Digest    string  `json:"digest"`
-	Target    *target `json:"platform,omitempty"`
-}
-
-type target struct {
-	Architecture string `json:"architecture"`
-	OS           string `json:"os"`
-	Variant      string `json:"variant,omitempty"`
-}
-
-type document struct {
-	MediaType string       `json:"mediaType"`
-	Manifests []descriptor `json:"manifests,omitempty"`
-	Config    descriptor   `json:"config,omitempty"`
-}
-
-type config struct {
-	Architecture string            `json:"architecture"`
-	OS           string            `json:"os"`
-	Config       *container.Config `json:"config"`
-}
-
-var accept = strings.Join([]string{
-	"application/vnd.oci.image.index.v1+json",
-	"application/vnd.docker.distribution.manifest.list.v2+json",
-	"application/vnd.oci.image.manifest.v1+json",
-	"application/vnd.docker.distribution.manifest.v2+json",
-}, ", ")
-
-func (challenge challenge) Error() string {
-	return "registry authentication required"
-}
-
-func request(client *http.Client, address string, repository string, accept string, token string) ([]byte, error) {
-	request, err := http.NewRequest(http.MethodGet, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	if accept != "" {
-		request.Header.Set("Accept", accept)
-	}
-	if token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode == http.StatusUnauthorized {
-		challenge := parse(response.Header.Get("WWW-Authenticate"))
-		if challenge["scope"] == "" {
-			challenge["scope"] = "repository:" + repository + ":pull"
-		}
-		return nil, challenge
-	}
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("registry request failed: %s", response.Status)
-	}
-
-	return io.ReadAll(response.Body)
-}
-
-func authenticate(client *http.Client, challenge challenge, repository string) (string, error) {
-	realm := challenge["realm"]
-	if realm == "" {
-		return "", fmt.Errorf("registry authentication challenge missing realm")
-	}
-
-	values := url.Values{}
-	if service := challenge["service"]; service != "" {
-		values.Set("service", service)
-	}
-	scope := challenge["scope"]
-	if scope == "" {
-		scope = "repository:" + repository + ":pull"
-	}
-	values.Set("scope", scope)
-
-	address := realm
-	if strings.Contains(address, "?") {
-		address += "&" + values.Encode()
-	} else {
-		address += "?" + values.Encode()
-	}
-
-	response, err := client.Get(address)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", fmt.Errorf("registry authentication failed: %s", response.Status)
-	}
-
-	var payload struct {
-		Token       string `json:"token"`
-		AccessToken string `json:"access_token"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
-		return "", err
-	}
-	if payload.Token != "" {
-		return payload.Token, nil
-	}
-	if payload.AccessToken != "" {
-		return payload.AccessToken, nil
-	}
-	return "", fmt.Errorf("registry authentication returned no token")
-}
-
-func configuration(client *http.Client, target registry, body []byte, token string) (descriptor, error) {
-	var document document
-	if err := json.Unmarshal(body, &document); err != nil {
-		return descriptor{}, err
-	}
-
-	if len(document.Manifests) > 0 {
-		selected, err := choose(document.Manifests)
-		if err != nil {
-			return descriptor{}, err
-		}
-		body, err = request(client, target.manifest(selected.Digest), target.repository, accept, token)
-		if err != nil {
-			return descriptor{}, err
-		}
-		if err := json.Unmarshal(body, &document); err != nil {
-			return descriptor{}, err
-		}
-	}
-
-	if document.Config.Digest == "" {
-		return descriptor{}, fmt.Errorf("registry manifest does not include an image config")
-	}
-	return document.Config, nil
-}
-
-func choose(manifests []descriptor) (descriptor, error) {
-	system, architecture := prefer()
-	for _, manifest := range manifests {
-		if manifest.Target == nil {
-			continue
-		}
-		if manifest.Target.OS == system && manifest.Target.Architecture == architecture {
-			return manifest, nil
-		}
-	}
-	for _, manifest := range manifests {
-		if manifest.Target != nil && manifest.Target.OS == system {
-			return manifest, nil
-		}
-	}
-	if len(manifests) == 0 {
-		return descriptor{}, fmt.Errorf("registry manifest list is empty")
-	}
-	return manifests[0], nil
-}
-
-func prefer() (string, string) {
-	if platform := os.Getenv("DOCKER_DEFAULT_PLATFORM"); platform != "" {
-		parts := strings.Split(platform, "/")
-		if len(parts) >= 2 {
-			return parts[0], parts[1]
-		}
-	}
-	if runtime.GOOS == "linux" {
-		return runtime.GOOS, runtime.GOARCH
-	}
-	return "linux", "amd64"
-}
-
-func parse(header string) challenge {
-	result := challenge{}
-	header = strings.TrimSpace(header)
-	if !strings.HasPrefix(strings.ToLower(header), "bearer ") {
-		return result
-	}
-	header = strings.TrimSpace(header[len("Bearer "):])
-
-	for _, part := range split(header) {
-		key, value, ok := strings.Cut(part, "=")
-		if !ok {
-			continue
-		}
-		result[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), `"`)
-	}
-	return result
-}
-
-func split(header string) []string {
-	var parts []string
-	start := 0
-	quoted := false
-	for index, char := range header {
-		switch char {
-		case '"':
-			quoted = !quoted
-		case ',':
-			if !quoted {
-				parts = append(parts, strings.TrimSpace(header[start:index]))
-				start = index + 1
-			}
-		}
-	}
-	parts = append(parts, strings.TrimSpace(header[start:]))
-	return parts
 }

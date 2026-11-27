@@ -15,8 +15,6 @@ replace github.com/microstacks/stack => ../stack
 
 require (
 	github.com/distribution/reference v0.6.0
-	github.com/docker/docker v27.5.0+incompatible
-	github.com/docker/go-connections v0.5.0
 	github.com/microstacks/stack v0.1.0-alpha.1
 	github.com/urfave/cli v1.22.16
 )
@@ -26,6 +24,8 @@ require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cpuguy83/go-md2man/v2 v2.0.5 // indirect
+	github.com/docker/docker v27.5.0+incompatible // indirect
+	github.com/docker/go-connections v0.5.0 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect

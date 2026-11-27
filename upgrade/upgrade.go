@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 
-	stackruntime "github.com/microstacks/shell/runtime"
+	"github.com/microstacks/shell/discovery"
 	repository "github.com/microstacks/stack/hub"
-	runtime "github.com/microstacks/stack/runtime"
+	"github.com/microstacks/stack/scheduler"
 	"github.com/urfave/cli"
 )
 
@@ -28,16 +28,16 @@ func action(command *cli.Context) error {
 		cli.ShowSubcommandHelp(command)
 		return errors.New("invalid args")
 	}
-	targets := make([]stackruntime.Target, 0, len(command.Args()))
+	targets := make([]discovery.Target, 0, len(command.Args()))
 	for _, address := range command.Args() {
-		target, err := stackruntime.Resolve(address)
+		target, err := discovery.Resolve(address)
 		if err != nil {
 			return err
 		}
 		targets = append(targets, target)
 	}
-	endpoint := stackruntime.Local()
-	engine, err := runtime.Connect(endpoint.URL())
+	endpoint := discovery.Local()
+	engine, err := scheduler.Connect(endpoint.URL())
 	if err != nil {
 		return err
 	}

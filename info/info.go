@@ -7,14 +7,10 @@
 package info
 
 import (
-	"context"
 	"fmt"
-	"time"
 
-	"github.com/docker/docker/api/types/swarm"
-	backend "github.com/docker/docker/client"
-	"github.com/microstacks/shell/engine"
-	"github.com/microstacks/shell/runtime"
+	"github.com/microstacks/shell/discovery"
+	"github.com/microstacks/stack/scheduler"
 	"github.com/urfave/cli"
 )
 
@@ -30,28 +26,7 @@ func action(command *cli.Context) error {
 		return fmt.Errorf("stack info takes no arguments")
 	}
 
-	endpoint := runtime.Local().URL()
-	client, err := engine.Connect(endpoint)
-	if endpoint == "" {
-		endpoint = backend.DefaultDockerHost
-	}
-	health := "unavailable"
-	if err == nil {
-		defer client.Close()
-		endpoint = client.DaemonHost()
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		status, failure := client.Info(ctx)
-		if failure != nil {
-			err = failure
-		} else if status.Swarm.LocalNodeState != swarm.LocalNodeStateActive || !status.Swarm.ControlAvailable {
-			health = "not ready"
-			err = fmt.Errorf("the Docker API is reachable but this node is not an active Swarm manager")
-		} else {
-			health = "healthy"
-		}
-	}
-
-	fmt.Fprintf(command.App.Writer, "Runtime: %s\nAPI endpoint: %s\nHealth: %s\n", runtime.Docker, endpoint, health)
+	health, err := scheduler.Info(discovery.Local().URL())
+	fmt.Fprintf(command.App.Writer, "Runtime: %s\nAPI endpoint: %s\nHealth: %s\n", health.Runtime, health.Endpoint, health.Status)
 	return err
 }

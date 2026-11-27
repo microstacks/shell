@@ -11,10 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	dockertypes "github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/go-connections/nat"
 	"github.com/microstacks/stack/block"
+	"github.com/microstacks/stack/image"
 	"github.com/urfave/cli"
 )
 
@@ -137,7 +135,7 @@ func TestDecodeDisablesHealthcheckByDefault(t *testing.T) {
 	}
 
 	context := cli.NewContext(cli.NewApp(), set, nil)
-	templates, err := Decode(context, dockertypes.ImageInspect{})
+	templates, err := Decode(context, image.Defaults{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +163,7 @@ func TestDecodeEnablesHealthcheck(t *testing.T) {
 	}
 
 	context := cli.NewContext(cli.NewApp(), set, nil)
-	templates, err := Decode(context, dockertypes.ImageInspect{})
+	templates, err := Decode(context, image.Defaults{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +185,7 @@ func TestDecodeDisablesRestart(t *testing.T) {
 	}
 
 	context := cli.NewContext(cli.NewApp(), set, nil)
-	templates, err := Decode(context, dockertypes.ImageInspect{})
+	templates, err := Decode(context, image.Defaults{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,12 +217,8 @@ func TestDecodeMasksEndpoint(t *testing.T) {
 	}
 
 	context := cli.NewContext(cli.NewApp(), set, nil)
-	templates, err := Decode(context, dockertypes.ImageInspect{
-		Config: &container.Config{
-			ExposedPorts: map[nat.Port]struct{}{
-				"27017/tcp": {},
-			},
-		},
+	templates, err := Decode(context, image.Defaults{
+		Templates: []block.Template{block.Endpoint{Port: 27017, Protocol: "tcp"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +261,7 @@ func TestDecodePreservesEqualsInEnvAndLabelValues(t *testing.T) {
 	}
 
 	context := cli.NewContext(cli.NewApp(), set, nil)
-	templates, err := Decode(context, dockertypes.ImageInspect{})
+	templates, err := Decode(context, image.Defaults{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,47 +291,5 @@ func TestDecodePreservesEqualsInEnvAndLabelValues(t *testing.T) {
 	}
 	if !foundLabel {
 		t.Fatal("missing label template")
-	}
-}
-
-func TestLocate(t *testing.T) {
-	target, err := locate("mysql:latest")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if target.registry != "registry-1.docker.io" {
-		t.Fatalf("registry = %s, want registry-1.docker.io", target.registry)
-	}
-	if target.repository != "library/mysql" {
-		t.Fatalf("repository = %s, want library/mysql", target.repository)
-	}
-	if target.ref != "latest" {
-		t.Fatalf("ref = %s, want latest", target.ref)
-	}
-}
-
-func TestParse(t *testing.T) {
-	challenge := parse(`Bearer realm="https://auth.docker.io/token",service="registry.docker.io",scope="repository:library/mysql:pull"`)
-	if challenge["realm"] != "https://auth.docker.io/token" {
-		t.Fatalf("realm = %s", challenge["realm"])
-	}
-	if challenge["service"] != "registry.docker.io" {
-		t.Fatalf("service = %s", challenge["service"])
-	}
-	if challenge["scope"] != "repository:library/mysql:pull" {
-		t.Fatalf("scope = %s", challenge["scope"])
-	}
-}
-
-func TestChoose(t *testing.T) {
-	manifest, err := choose([]descriptor{
-		{Digest: "sha256:darwin", Target: &target{OS: "darwin", Architecture: "arm64"}},
-		{Digest: "sha256:linux", Target: &target{OS: "linux", Architecture: "amd64"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if manifest.Digest != "sha256:linux" {
-		t.Fatalf("digest = %s, want sha256:linux", manifest.Digest)
 	}
 }

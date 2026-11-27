@@ -10,10 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	swarmtypes "github.com/docker/docker/api/types/swarm"
-	"github.com/microstacks/stack/block"
-	"github.com/microstacks/stack/vector"
 )
 
 func TestRenderKeepsVectorAtEnd(t *testing.T) {
@@ -81,41 +77,10 @@ func TestRenderDeduplicatesVectorsFromRuntimeAliases(t *testing.T) {
 	}
 }
 
-func TestDependencyPathsDoNotNameAnInstance(t *testing.T) {
-	link := swarmtypes.Service{Spec: swarmtypes.ServiceSpec{Annotations: swarmtypes.Annotations{
-		Labels: map[string]string{block.LINK: "mysql"},
-	}}}
-	instances := []vector.Instance{
-		{Map: "admin.local", Type: block.GATEWAY, Block: "router", Path: "/admin.local", Index: 1},
-		{Map: "admin.local", Type: block.COMPONENT, Block: "root", Path: "/", Index: 1},
-		{Map: "admin.local", Type: block.SERVICE, Block: "mysql", Path: "/mysql", Index: 2},
-		{Map: "admin.local", Type: block.SERVICE, Block: "link", Path: "/peer", Service: link},
-	}
-	paths := destinations(instances)
-	if len(paths) != 3 || paths["router"] != "admin.local" || paths["root"] != "admin.local/" || paths["mysql"] != "admin.local/mysql" {
-		t.Fatalf("unexpected dependency targets: %v", paths)
-	}
-	output := render([]row{{kind: "SERVICE", vector: path(instances[3]), target: paths["mysql"], status: "linked"}})
+func TestRenderDependencyLink(t *testing.T) {
+	output := render([]row{{kind: "SERVICE", vector: "admin.local/peer", target: "admin.local/mysql", status: "linked"}})
 	if !strings.HasSuffix(output, "admin.local/peer -> admin.local/mysql\n") {
 		t.Fatalf("unexpected dependency row:\n%s", output)
-	}
-}
-
-func TestVisibleRequiresRecursiveForMapChildren(t *testing.T) {
-	if visible("1.admin", "1.admin", "1.admin/mysql", false) {
-		t.Fatal("map child visible without recursion")
-	}
-	if !visible("1.admin", "1.admin", "1.admin", false) {
-		t.Fatal("map router hidden without recursion")
-	}
-	if !visible("1.admin", "1.admin", "1.admin/mysql", true) {
-		t.Fatal("map child hidden with recursion")
-	}
-	if !visible("1.admin/mysql", "1.admin", "1.admin/mysql", false) {
-		t.Fatal("exact dependency hidden without recursion")
-	}
-	if visible("", "1.admin", "1.admin/mysql", false) {
-		t.Fatal("global child visible without recursion")
 	}
 }
 
@@ -133,23 +98,5 @@ func TestFormatUptime(t *testing.T) {
 		if got := formatUptime(created, now); got != want {
 			t.Fatalf("formatUptime() = %q, want %q", got, want)
 		}
-	}
-}
-
-func TestActiveIgnoresHistoricalFailure(t *testing.T) {
-	historical := swarmtypes.Task{
-		DesiredState: swarmtypes.TaskStateShutdown,
-		Status:       swarmtypes.TaskStatus{State: swarmtypes.TaskStateFailed},
-	}
-	if active(historical) {
-		t.Fatal("historical failed task is active")
-	}
-
-	running := swarmtypes.Task{
-		DesiredState: swarmtypes.TaskStateRunning,
-		Status:       swarmtypes.TaskStatus{State: swarmtypes.TaskStateRunning},
-	}
-	if !active(running) {
-		t.Fatal("running task is not active")
 	}
 }
