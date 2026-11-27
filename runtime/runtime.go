@@ -34,16 +34,17 @@ func (endpoint Endpoint) Reference(address string) string {
 }
 
 // Local returns the installed Docker Swarm manager. MICROSTACKS_HOST is
-// the supported override for tests and native Linux installations.
+// the supported override. DOCKER_HOST configures native Docker on Linux; on
+// macOS it may point to Docker Desktop rather than the Microstacks VM.
 func Local() Endpoint {
 	if value := strings.TrimSpace(os.Getenv("MICROSTACKS_HOST")); value != "" {
 		return Endpoint{Address: value}
 	}
-	if value := strings.TrimSpace(os.Getenv("DOCKER_HOST")); value != "" {
-		return Endpoint{Address: value}
-	}
 	if platform.GOOS == "darwin" {
 		return Endpoint{Address: "tcp://127.0.6.7:1983"}
+	}
+	if value := strings.TrimSpace(os.Getenv("DOCKER_HOST")); value != "" {
+		return Endpoint{Address: value}
 	}
 	return Endpoint{}
 }

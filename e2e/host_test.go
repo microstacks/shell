@@ -9,6 +9,7 @@ package e2e
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,7 +40,27 @@ func TestInstalledRuntimeSmoke(t *testing.T) {
 	steps.command("Mount smoke root", "mount", "--env", "NAME=installed-host", "--endpoint", "4100/tcp",
 		"--command", "sh", "--arguments", "-c", "--arguments", server(4100, false), "alpine:3.22", "smoke/")
 	t.Cleanup(func() { _, _ = run.execute(time.Minute, "kill", "-r", domain) })
-	steps.command("Deploy smoke Vector Map", "deploy", "smoke", domain)
+	steps.command("Stage smoke Vector Map", "deploy", "--stage", "smoke", domain)
+	steps.step("Staged name does not resolve to the LAN address", func(t *testing.T) {
+		wait(t, time.Minute, func() (string, error) {
+			addresses, err := net.LookupIP(domain)
+			if err != nil {
+				return "", err
+			}
+			for _, address := range addresses {
+				if ip := address.To4(); ip != nil && !ip.IsLoopback() {
+					return fmt.Sprint(addresses), fmt.Errorf("staged name resolved to a non-loopback address: %s", ip)
+				}
+			}
+			for _, address := range addresses {
+				if ip := address.To4(); ip != nil && ip.IsLoopback() {
+					return fmt.Sprint(addresses), nil
+				}
+			}
+			return fmt.Sprint(addresses), fmt.Errorf("staged name has no loopback address")
+		})
+	})
+	steps.command("Start smoke Vector Map", "snap", "-r", domain)
 	steps.running("Installed runtime runs the router and root", domain, 2)
 	steps.step("macOS resolves and serves the ingress hostname", func(t *testing.T) {
 		transport := &http.Transport{}

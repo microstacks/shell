@@ -18,11 +18,16 @@ func TestLocalPrecedence(t *testing.T) {
 		t.Fatalf("explicit runtime = %q", endpoint)
 	}
 	t.Setenv("MICROSTACKS_HOST", "")
-	if endpoint := Local().URL(); endpoint != "tcp://127.0.0.1:2375" {
-		t.Fatalf("Docker runtime = %q", endpoint)
+	t.Setenv("DOCKER_HOST", "unix:///Users/example/.docker/run/docker.sock")
+	want := "unix:///Users/example/.docker/run/docker.sock"
+	if runtime.GOOS == "darwin" {
+		want = "tcp://127.0.6.7:1983"
+	}
+	if endpoint := Local().URL(); endpoint != want {
+		t.Fatalf("runtime with DOCKER_HOST set = %q, want %q", endpoint, want)
 	}
 	t.Setenv("DOCKER_HOST", "")
-	want := ""
+	want = ""
 	if runtime.GOOS == "darwin" {
 		want = "tcp://127.0.6.7:1983"
 	}

@@ -22,16 +22,21 @@ traversal, and service mobility are not part of this release.
 - a reachable Docker API on each worker selected by `stack snap`
 - Go 1.24 or newer when building from source
 
-The macOS installer provides the Docker VM and configures the local
+On macOS, the installer needs a matching runtime package. That package starts
+the Docker VM; the installer verifies runtime readiness and configures the local
 `microstacks.local` resolver. Linux uses the local Docker Engine.
 
 ## Install
 
-Release archives contain the `stack` binary and checksums:
+After the alpha installer is published:
 
 ```sh
 curl -fsSL https://install.microstacks.com | sh
 ```
+
+On macOS, preview removal with `sh uninstall.sh --dry-run`. The uninstaller
+backs up runtime state by default. See [the macOS removal notes](docs/release.md#uninstall)
+for the legacy install and explicit purge options.
 
 For source development:
 
@@ -187,12 +192,11 @@ unavailable or the node is not ready.
 `stack ps` displays bare vector names and dependency paths. The
 `docker://` prefix is still accepted on input for compatibility.
 
-The CLI selects Docker in this order:
-
-1. `MICROSTACKS_HOST`
-2. `DOCKER_HOST`
-3. `tcp://127.0.6.7:1983` on macOS
-4. the native Docker socket on Linux
+`MICROSTACKS_HOST` explicitly selects a Docker endpoint on either platform.
+Without that override, macOS uses the Microstacks VM at
+`tcp://127.0.6.7:1983`, even when `DOCKER_HOST` points to Docker Desktop.
+On Linux, the CLI uses `DOCKER_HOST` when set and the native Docker socket
+otherwise.
 
 The release does not maintain a runtime database. Block Stacks are ordinary
 files; Vector Maps are discovered from Docker service labels.
