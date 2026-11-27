@@ -26,7 +26,7 @@ func action(command *cli.Context) error {
 		return fmt.Errorf("stack info takes no arguments")
 	}
 
-	health, err := scheduler.Info(discovery.Local().URL())
+	health, err := scheduler.Probe(discovery.Local().URL())
 	fmt.Fprintf(command.App.Writer, "Runtime: %s\nAPI endpoint: %s\nHealth: %s\n", health.Runtime, health.Endpoint, health.Status)
 	return err
 }

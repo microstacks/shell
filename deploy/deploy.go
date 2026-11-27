@@ -69,7 +69,7 @@ func action(command *cli.Context) error {
 		scheduler.Name(request.name),
 		scheduler.Address("0.0.0.0"),
 		scheduler.Domain(request.name),
-		scheduler.Manager(endpoint.URL()),
+		scheduler.Endpoint(endpoint.URL()),
 	)
 	if err != nil {
 		return err

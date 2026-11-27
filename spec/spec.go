@@ -76,11 +76,9 @@ func Image(ref string) block.Image {
 		}
 		return image
 	}
-	named = reference.TagNameOnly(named)
-
 	version := "latest"
-	if tagged, ok := named.(reference.NamedTagged); ok {
-		version = tagged.Tag()
+	if parts := reference.ReferenceRegexp.FindStringSubmatch(named.String()); len(parts) == 4 && parts[2] != "" {
+		version = parts[2]
 	}
 	return block.Image{Name: reference.FamiliarName(named), Version: version}
 }
