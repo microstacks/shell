@@ -70,7 +70,7 @@ for command in uname sysctl file stat id sudo curl plutil dig pkg-install instal
 done
 
 for asset in stack-darwin-arm64 stack-linux-arm64 microstacks-runtime-darwin-arm64.pkg; do
-	printf 'fixture: %s\n' "$asset" > "$work/assets/$asset"
+	printf 'fixture: github.com/microstacks/shell %s\n' "$asset" > "$work/assets/$asset"
 	if command -v shasum >/dev/null 2>&1; then
 		shasum -a 256 "$work/assets/$asset" > "$work/assets/$asset.sha256"
 	else
@@ -89,12 +89,12 @@ run() (
 		sh "$work/install.sh" "$@" > "$work/output" 2>&1
 )
 
-run Linux yes
+(run Linux yes --cli-only)
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test ! -e "$work/resolver/microstacks.local"
 
 : > "$work/events"
-(fixture_assets="$work/assets" run Linux yes)
+(fixture_assets="$work/assets" run Linux yes --cli-only)
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 
 : > "$work/events"

@@ -15,6 +15,7 @@ domain=microstacks.local
 manager=http://127.0.6.7:1983
 resolver=192.168.64.1
 cli=no
+dns=yes
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/microstacks-install.XXXXXX")
 
 cleanup() {
@@ -31,6 +32,7 @@ fail() {
 for option do
 	case "$option" in
 		--cli-only) cli=yes ;;
+		--external-dns) dns=no ;;
 		*) fail "unknown option: $option" ;;
 	esac
 done
@@ -48,6 +50,11 @@ fi
 case "$version" in
 	v[0-9]*) ;;
 	*) fail "MICROSTACKS_VERSION must be an exact release tag, such as v0.1.0-alpha.2" ;;
+esac
+case "$prefix/" in
+	*/../*|*/./*) fail "MICROSTACKS_PREFIX must not contain . or .." ;;
+	/*) ;;
+	*) fail "MICROSTACKS_PREFIX must be an absolute path" ;;
 esac
 case "$version" in
 	*[!A-Za-z0-9.-]*) fail "invalid release tag: $version" ;;
@@ -69,7 +76,7 @@ case "$system" in
 	linux) group=root ;;
 	*) fail "unsupported operating system: $system" ;;
 esac
-[ "$cli" = no ] || [ "$system" = darwin ] || fail "--cli-only is for updating a macOS installation"
+[ "$dns" = yes ] || [ "$system:$cli" = linux:no ] || fail "--external-dns is for Linux runtime installations"
 
 base=${repository%/}/$version
 if command -v shasum >/dev/null 2>&1; then
@@ -102,7 +109,8 @@ download() {
 	fetch "$1" || fail "could not read $1 from ${assets:-$base}"
 	fetch "$1.sha256" || fail "could not read the checksum for $1"
 	actual=$(fingerprint "$temporary/$1") || fail "could not hash $1"
-	expected=$(awk 'NR == 1 {print $1}' "$temporary/$1.sha256")
+	read -r expected rest < "$temporary/$1.sha256" || [ -n "$expected" ] ||
+		fail "missing checksum for $1"
 	[ "$actual" = "$expected" ] || fail "checksum verification failed for $1"
 }
 
@@ -132,6 +140,216 @@ wait_for_runtime() {
 	fail "the macOS runtime did not become ready: check the VM's Swarm manager and its DNS listener at $resolver"
 }
 
+keyring() {
+	curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 \
+		"https://download.docker.com/linux/$1/gpg" -o "$temporary/docker.asc" || return 1
+	mkdir -m 0700 "$temporary/gnupg" || return 1
+	gpg --homedir "$temporary/gnupg" --batch --show-keys --with-colons "$temporary/docker.asc" > "$temporary/key" || return 1
+	[ "$(awk -F: '$1 == "fpr" {print $10; exit}' "$temporary/key")" = "$2" ] &&
+		[ "$(grep -c '^pub:' "$temporary/key")" -eq 1 ] ||
+		fail "Docker repository signing key does not match the expected fingerprint"
+}
+
+debian() (
+	. /etc/os-release
+	case "${ID:-}:${UBUNTU_CODENAME:-}" in
+		debian:*) family=debian; suite=${VERSION_CODENAME:-} ;;
+		*)
+			[ "${ID:-}" = ubuntu ] || [ -n "${UBUNTU_CODENAME:-}" ] ||
+				fail "configure a trusted Docker Engine package repository for ${ID:-this distribution}"
+			family=ubuntu; suite=${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}
+			;;
+	esac
+	case "$suite" in ''|*[!a-z0-9]*) fail "unknown Docker repository suite: $suite" ;; esac
+	$sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates gnupg || exit 1
+	keyring "$family" 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 || exit 1
+	cat > "$temporary/docker.sources" <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/$family
+Suites: $suite
+Components: stable
+Architectures: $architecture
+Signed-By: /etc/apt/keyrings/microstacks-docker.asc
+EOF
+	owned "$temporary/docker.asc" /etc/apt/keyrings/microstacks-docker.asc
+	owned "$temporary/docker.sources" /etc/apt/sources.list.d/microstacks-docker.sources
+	$sudo apt-get update &&
+		$sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends docker-ce docker-ce-cli
+)
+
+rpm() (
+	. /etc/os-release
+	case "${ID:-}" in
+		rhel|rocky|almalinux|ol) family=rhel ;;
+		centos) family=centos ;;
+		*) fail "configure a trusted Docker Engine package repository for ${ID:-this distribution}" ;;
+	esac
+	$sudo dnf install -y ca-certificates gnupg2 || exit 1
+	keyring "$family" 060A61C51B558A7F742B77AAC52FEB6B621E9F35 || exit 1
+	cat > "$temporary/docker.repo" <<EOF
+[microstacks-docker]
+name=Docker Engine
+baseurl=https://download.docker.com/linux/$family/\$releasever/\$basearch/stable
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/MICROSTACKS-DOCKER
+EOF
+	owned "$temporary/docker.asc" /etc/pki/rpm-gpg/MICROSTACKS-DOCKER
+	owned "$temporary/docker.repo" /etc/yum.repos.d/microstacks-docker.repo
+	$sudo dnf install -y docker-ce docker-ce-cli
+)
+
+owned() {
+	if [ -e "$2" ] || [ -L "$2" ]; then
+		[ -f "$2" ] && [ ! -L "$2" ] && cmp -s "$1" "$2" ||
+			fail "$2 already exists with different settings; leaving it unchanged"
+	else
+		$sudo mkdir -p "${2%/*}" &&
+			$sudo install -o root -g root -m 0644 "$1" "$2" || fail "could not install $2"
+	fi
+}
+
+packages() {
+	command -v dockerd >/dev/null 2>&1 && command -v docker >/dev/null 2>&1 && return
+	printf 'Installing Docker Engine from the configured package repositories...\n'
+	if command -v apt-get >/dev/null 2>&1; then
+		$sudo apt-get update || return 1
+		if LC_ALL=C apt-cache policy docker-ce | grep -Eq '^[[:space:]]*Candidate: [0-9]'; then
+			$sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends docker-ce docker-ce-cli
+		else
+			debian
+		fi
+	elif command -v apk >/dev/null 2>&1; then
+		$sudo apk add docker
+	elif command -v dnf >/dev/null 2>&1; then
+		if dnf -q list --available docker-ce >/dev/null 2>&1; then
+			$sudo dnf install -y docker-ce docker-ce-cli
+		elif grep -Eq '^ID="?fedora"?$' /etc/os-release; then
+			$sudo dnf install -y moby-engine docker-cli
+		else
+			rpm
+		fi
+	elif command -v pacman >/dev/null 2>&1; then
+		$sudo pacman -S --needed --noconfirm docker
+	elif command -v zypper >/dev/null 2>&1; then
+		$sudo zypper --non-interactive install docker
+	else
+		fail "no supported package manager found; install rootful Docker Engine first, then rerun"
+	fi
+}
+
+tools() {
+	command -v dig >/dev/null 2>&1 && { [ "$dns" = no ] || command -v ip >/dev/null 2>&1; } && return
+	if command -v apt-get >/dev/null 2>&1; then
+		$sudo apt-get update && $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y dnsutils iproute2
+	elif command -v apk >/dev/null 2>&1; then
+		$sudo apk add bind-tools iproute2
+	elif command -v dnf >/dev/null 2>&1; then
+		$sudo dnf install -y bind-utils iproute
+	elif command -v pacman >/dev/null 2>&1; then
+		$sudo pacman -S --needed --noconfirm bind iproute2
+	elif command -v zypper >/dev/null 2>&1; then
+		$sudo zypper --non-interactive install bind-utils iproute2
+	else
+		fail "install dig and iproute2 using your Linux package manager"
+	fi
+}
+
+localroot() {
+	# Do not inherit a Docker context, remote endpoint, or API override from the shell.
+	$sudo env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_API_VERSION \
+		MICROSTACKS_HOST=unix:///var/run/docker.sock "$@"
+}
+
+dock() {
+	localroot docker --host unix:///var/run/docker.sock "$@"
+}
+
+engine() {
+	packages || fail "could not install Docker Engine from configured repositories; install Docker Engine 27 or newer and retry"
+	if ! dock info >/dev/null 2>&1; then
+		if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+			$sudo systemctl enable --now docker.service || fail "could not start Docker"
+		elif command -v rc-service >/dev/null 2>&1; then
+			$sudo rc-update add docker default && $sudo rc-service docker start || fail "could not start Docker"
+		else
+			fail "start the rootful Docker daemon on /var/run/docker.sock and retry"
+		fi
+	fi
+	server=$(dock version --format '{{.Server.Version}}') || fail "Docker did not answer on its local socket"
+	major=${server%%.*}
+	case "$major" in
+		''|*[!0-9]*) fail "could not determine Docker Engine version: $server" ;;
+	esac
+	[ "$major" -ge 27 ] || fail "Docker Engine $server is too old; install Docker Engine 27 or newer"
+	security=$(dock info --format '{{json .SecurityOptions}}') || fail "could not inspect Docker"
+	case "$security" in
+		*name=rootless*) fail "this installation requires rootful Docker Engine" ;;
+	esac
+	state=$(dock info --format '{{.Swarm.LocalNodeState}}/{{.Swarm.ControlAvailable}}') || fail "could not inspect Swarm"
+	case "$state" in
+		active/true) ;;
+		inactive/false)
+			printf 'Initializing a local Docker Swarm manager...\n'
+			dock swarm init --advertise-addr 127.0.0.1 --listen-addr 127.0.0.1:2377 >/dev/null ||
+				fail "could not initialize a single-node Swarm"
+			;;
+		active/false) fail "the local Docker Engine is a Swarm worker; use its manager instead" ;;
+		*) fail "the local Docker Engine is not ready (Swarm state: $state)" ;;
+	esac
+	localroot "$temporary/$asset" info --prepare ||
+		fail "could not start the Microstacks runtime; check Docker and kernel support"
+	attempts=30
+	while [ "$attempts" -gt 0 ]; do
+		if [ "$(dock inspect --format '{{.State.Running}}' microstacks-host-overlay 2>/dev/null || true)" = true ] &&
+			[ -n "$(dig +short +time=1 +tries=1 @127.0.6.53 com.microstacks.edge.local. A 2>/dev/null)" ]; then
+			return
+		fi
+		attempts=$((attempts - 1))
+		sleep 1
+	done
+	fail "the Microstacks runtime did not answer DNS at 127.0.6.53:53"
+}
+
+resolver() {
+	unit=/etc/systemd/system/microstacks-dns.service
+	link=microstacks-dns
+	ip=$(command -v ip)
+	control=$(command -v resolvectl)
+	if [ ! -f "$unit" ] && "$ip" link show dev "$link" >/dev/null 2>&1; then
+		fail "network interface $link already exists; leaving it unchanged"
+	fi
+	cat > "$temporary/microstacks-dns.service" <<EOF
+# Managed by Microstacks.
+[Unit]
+Description=Route $domain DNS queries to Microstacks
+Requires=systemd-resolved.service
+After=systemd-resolved.service
+PartOf=systemd-resolved.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$ip link add $link type dummy
+ExecStart=$ip link set dev $link alias microstacks-dns-managed
+ExecStart=$ip address add 192.0.2.53/32 dev $link
+ExecStart=$ip link set dev $link up
+ExecStart=$control default-route $link no
+ExecStart=$control domain $link ~$domain
+ExecStart=$control dns $link 127.0.6.53
+ExecStopPost=/bin/sh -c 'if [ "\$\$(cat /sys/class/net/$link/ifalias 2>/dev/null)" = microstacks-dns-managed ]; then exec $ip link delete $link; fi'
+
+[Install]
+WantedBy=systemd-resolved.service
+EOF
+	owned "$temporary/microstacks-dns.service" "$unit"
+	$sudo systemctl daemon-reload &&
+		$sudo systemctl enable --now microstacks-dns.service ||
+		fail "could not configure split DNS; check systemctl status microstacks-dns.service"
+	"$control" dns "$link" | grep -q '127\.0\.6\.53' ||
+		fail "the Microstacks DNS route is not active"
+}
+
 if [ "$(id -u)" -eq 0 ]; then
 	sudo=
 else
@@ -143,6 +361,27 @@ asset=stack-${system}-${architecture}
 stack=$prefix/bin/stack
 download "$asset"
 digest=$actual
+
+if [ "$system" = linux ] && { [ -e "$stack" ] || [ -L "$stack" ]; }; then
+	[ -f "$stack" ] && [ ! -L "$stack" ] &&
+		LC_ALL=C grep -aqF 'github.com/microstacks/shell' "$stack" ||
+		fail "$stack is not a Microstacks executable; use a different MICROSTACKS_PREFIX"
+fi
+
+if [ "$system:$cli" = linux:no ]; then
+	if [ "$dns" = yes ]; then
+		command -v resolvectl >/dev/null 2>&1 &&
+			command -v systemctl >/dev/null 2>&1 &&
+			systemctl is-active --quiet systemd-resolved.service ||
+			fail "split DNS requires an active systemd-resolved; use --external-dns for a manually managed resolver"
+	fi
+	tools || fail "could not install Linux DNS and network utilities"
+	chmod 0755 "$temporary/$asset"
+	engine
+	if [ "$dns" = yes ]; then
+		resolver
+	fi
+fi
 
 if [ "$system" = darwin ]; then
 	binary
@@ -181,7 +420,7 @@ if [ "$system" = darwin ]; then
 	fi
 fi
 
-if [ "$cli" = no ]; then
+if [ "$cli" = no ] || [ "$system" = linux ]; then
 	$sudo mkdir -p "$prefix/bin"
 fi
 $sudo install -o root -g "$group" -m 0755 "$temporary/$asset" "$stack"
@@ -197,6 +436,14 @@ if [ "$system" = darwin ]; then
 	else
 		printf '\nMicrostacks is ready. Run stack ps, or deploy a Block Stack with stack deploy STACK.\n'
 	fi
-else
+elif [ "$cli" = yes ]; then
 	printf '\nMicrostacks CLI installed. Use an existing Docker Swarm manager, then run stack ps.\n'
+else
+	printf '\nMicrostacks runtime is ready. Run stack info, then deploy a Block Stack with stack deploy STACK.\n'
+	if [ "$dns" = no ]; then
+		printf 'Route %s to 127.0.6.53:53 using your local resolver.\n' "$domain"
+	fi
+	if [ "$(id -u)" -ne 0 ] && ! docker --host unix:///var/run/docker.sock info >/dev/null 2>&1; then
+		printf 'Your user cannot access the Docker socket. Use sudo for stack runtime commands or configure Docker access explicitly.\n'
+	fi
 fi

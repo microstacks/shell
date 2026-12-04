@@ -18,12 +18,16 @@ var Cmd = cli.Command{
 	Name:      "info",
 	Usage:     "Show runtime, API endpoint, and health",
 	ArgsUsage: " ",
+	Flags:     []cli.Flag{cli.BoolFlag{Name: "prepare", Hidden: true}},
 	Action:    action,
 }
 
 func action(command *cli.Context) error {
 	if command.NArg() != 0 {
 		return fmt.Errorf("stack info takes no arguments")
+	}
+	if command.Bool("prepare") {
+		return scheduler.Prepare(discovery.Local().URL())
 	}
 
 	health, err := scheduler.Probe(discovery.Local().URL())

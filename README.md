@@ -24,7 +24,8 @@ traversal, and service mobility are not part of this release.
 
 On macOS, the installer needs a matching runtime package. That package starts
 the Docker VM; the installer verifies runtime readiness and configures the local
-`microstacks.local` resolver. Linux uses the local Docker Engine.
+`microstacks.local` resolver. Linux runs directly on the host with rootful
+Docker Engine; it does not require a VM.
 
 ## Install
 
@@ -33,6 +34,16 @@ After the alpha installer is published:
 ```sh
 curl -fsSL https://install.microstacks.com | sh
 ```
+
+On Linux, the installer reuses or installs Docker, starts a local manager if
+Swarm is inactive, and directs only `microstacks.local` lookups to Microstacks.
+Automatic DNS setup requires active `systemd-resolved`. If you manage your own
+resolver, pass `--external-dns` and forward that suffix to `127.0.6.53:53` on
+the same host. Use `--cli-only` to install only the executable.
+
+Existing Swarm workers are not converted into managers, and the installer
+does not open the Docker TCP API or grant new users access to the Docker socket.
+See [Linux installation and testing](docs/release.md#linux).
 
 On macOS, preview removal with `sh uninstall.sh --dry-run`. The uninstaller
 backs up runtime state by default. See [the macOS removal notes](docs/release.md#uninstall)
@@ -117,8 +128,9 @@ stack snap -r wordpress.microstacks.local/mysql
 
 ## Multi-node
 
-Microstacks does not create or join the Swarm. Form the cluster with Docker,
-then record each worker API endpoint on its Swarm node:
+The installer can set up a single-node Swarm. For a multi-node installation,
+form the cluster with Docker, then record each worker API endpoint on its
+Swarm node:
 
 ```sh
 docker node update \

@@ -1,0 +1,81 @@
+#!/bin/sh
+# Copyright 2026 Infranet Technologies, PBC
+# Author: Ashish Thakwani
+# SPDX-License-Identifier: BUSL-1.1
+# Change Date: Four years after first public distribution of this version under BUSL-1.1.
+# Change License: MPL-2.0 (see LICENSE).
+
+# Runs only inside the disposable matrix container.
+set -eu
+work=$(mktemp -d)
+export MICROSTACKS_TEST_DOCKER_LOG=$work/docker.log
+trap 'result=$?; if [ "$result" != 0 ]; then tail -n 30 "$MICROSTACKS_TEST_DOCKER_LOG" 2>/dev/null || true; docker logs --tail 50 microstacks-host-overlay 2>/dev/null || true; fi' EXIT
+export MICROSTACKS_RELEASE_DIR=/release
+if [ "${MICROSTACKS_TEST_ENGINE:-nested}" = nested ]; then
+	sh /source/tests/linux-systemctl.sh 'enable' '--now' 'docker.service'
+else
+	mkdir -p /run/systemd/system
+fi
+
+set -- --external-dns
+if [ "${MICROSTACKS_TEST_RESOLVED:-no}" = yes ]; then
+	mkdir -p /run/dbus /run/systemd/resolve
+	chown systemd-resolve:systemd-resolve /run/systemd/resolve
+	dbus-daemon --system --fork
+	/usr/lib/systemd/systemd-resolved > "$work/resolved.log" 2>&1 &
+	attempts=10
+	until resolvectl status >/dev/null 2>&1; do
+		attempts=$((attempts - 1))
+		[ "$attempts" -gt 0 ] || { cat "$work/resolved.log"; exit 1; }
+		sleep 1
+	done
+	resolvectl dns eth0 "$(awk '/^nameserver / {print $2; exit}' /etc/resolv.conf)"
+	printf 'nameserver 127.0.0.53\n' > /etc/resolv.conf
+	install -m 0755 /source/tests/linux-systemctl.sh /usr/local/bin/systemctl
+	set --
+fi
+
+sh /source/install.sh "$@"
+node=$(docker info --format '{{.Swarm.NodeID}}')
+agent=$(docker inspect --format '{{.Id}}' microstacks-host-overlay)
+sh /source/install.sh "$@"
+test "$node" = "$(docker info --format '{{.Swarm.NodeID}}')"
+test "$agent" = "$(docker inspect --format '{{.Id}}' microstacks-host-overlay)"
+stack info
+if ss -lntH '( sport = :2375 )' | grep -q .; then
+	echo 'An unexpected Docker TCP API is listening on port 2375' >&2
+	exit 1
+fi
+
+if [ "$#" -gt 0 ]; then
+	# Simulate a site-managed split resolver on systems without resolved.
+	upstream=$(awk '/^nameserver / {print $2; exit}' /etc/resolv.conf)
+	dnsmasq --bind-interfaces --listen-address=127.0.0.54 --no-resolv --server="$upstream" \
+		--server=/microstacks.local/127.0.6.53
+	printf 'nameserver 127.0.0.54\n' > /etc/resolv.conf
+fi
+dig +short +time=2 +tries=2 example.com A | grep -q . || { echo 'Upstream DNS did not answer' >&2; exit 1; }
+
+cd "$work"
+stack map caddy:2 smoke -- caddy reverse-proxy --from :80 --to 127.0.0.1:80
+stack mount nginx:alpine smoke/
+stack deploy smoke
+attempts=30
+until curl --noproxy '*' -fsS --max-time 2 http://smoke.microstacks.local/ -o "$work/response" 2> "$work/http.log" &&
+	grep -Fq 'Welcome to nginx!' "$work/response"; do
+	attempts=$((attempts - 1))
+	if [ "$attempts" -le 0 ]; then
+		stack ps -r
+		cat "$work/http.log"
+		for service in $(docker service ls -q); do
+			docker service logs --tail 8 "$service" || true
+		done
+		exit 1
+	fi
+	sleep 1
+done
+dig +short smoke.microstacks.local A | grep -E '^127\.'
+stack kill -r smoke.microstacks.local
+docker stop microstacks-host-overlay >/dev/null
+dig +short +time=2 +tries=2 iana.org A | grep -q .
+printf 'Linux installer smoke passed.\n'

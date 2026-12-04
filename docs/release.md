@@ -5,6 +5,39 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Alpha release
 
+## Linux
+
+Use matching `stack-linux-amd64` or `stack-linux-arm64` release artifacts.
+Run `sh install.sh` on a rootful Docker host. The installer can provision Docker
+on Ubuntu and Debian, Fedora and RHEL-family systems, openSUSE, Arch, and Alpine
+(on a supported package repository). On other distributions, install Docker
+Engine 27 or newer first. The runtime needs an eBPF-capable kernel with TCX
+support (Linux 6.6 or later upstream). On a non-systemd host, Docker must be
+running or managed by OpenRC.
+
+The default setup requires active `systemd-resolved`. It registers the
+route-only domain `~microstacks.local` on a dedicated link and leaves the system
+resolver configuration, default DNS routes, and LAN interfaces alone. The
+address of the DNS server is `127.0.6.53:53`; the addresses it returns for
+deployments are separate host-local loopback addresses. On hosts with another
+DNS manager, use `sh install.sh --external-dns` and have that manager forward
+only the Microstacks suffix. To remove the automatic DNS configuration, disable
+and stop `microstacks-dns.service`, remove its unit from `/etc/systemd/system`,
+and run `systemctl daemon-reload`. Do not change `/etc/resolv.conf`.
+
+The [matrix runner](../tests/linux.sh) exercises release artifacts against a
+fresh nested Docker daemon for each distro. It checks install, reinstall,
+deployment, host DNS, HTTP through a mounted component, and public DNS with the
+Microstacks resolver stopped. Ubuntu exercises real split DNS with
+`systemd-resolved` (a fixture invokes the unit commands); other cases use an
+externally managed split resolver. The matrix does not test the host init
+system at boot, distribution kernels, or every native package installation.
+
+```sh
+MICROSTACKS_RELEASE_DIR=/path/to/artifacts sh tests/linux.sh
+MICROSTACKS_RELEASE_DIR=/path/to/artifacts sh tests/linux.sh ubuntu-packages
+```
+
 Build against an exact Stack revision and prepare a draft before publishing
 the Shell release. When building in GitHub Actions, the cross-repository
 checkout of private Stack needs a read-only credential. Unauthenticated
