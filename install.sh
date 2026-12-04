@@ -134,7 +134,7 @@ registry() {
 
 manifest() {
 	case "$architecture" in
-		arm64) pinned=sha256:7a46852b918d9b64673722ce9c783d609dad4d359a267dc754fc5c7dda2b863e ;;
+		arm64) pinned=sha256:b996f33c7a42f2b1d67ce3f6f42347b628ccfd422cda8dbf4efcaa82c938e584 ;;
 		*) fail "this alpha does not provide a macOS runtime for $architecture" ;;
 	esac
 	origin=https://registry-1.docker.io/v2/microstacks/sandbox
@@ -158,7 +158,7 @@ manifest() {
 
 unpack() {
 	programs='docker docker-cli launch microstacks-init runtime vfkit'
-	files='cmdline docker-engine-version images.tar initrd.img kernel'
+	files='cmdline docker-engine-version images.tar initrd.img kernel kernel-release'
 	archive=$temporary/runtime.tar
 	contents=$temporary/runtime
 	mkdir -p "$contents/bin" "$contents/boot"

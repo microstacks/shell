@@ -114,7 +114,7 @@ done
 bundle=microstacks-runtime-darwin-arm64.tar.gz
 mkdir -p "$work/payload/bin" "$work/payload/boot"
 for member in bin/docker bin/docker-cli bin/microstacks-init bin/runtime bin/vfkit \
-	boot/cmdline boot/docker-engine-version boot/images.tar boot/initrd.img boot/kernel; do
+	boot/cmdline boot/docker-engine-version boot/images.tar boot/initrd.img boot/kernel boot/kernel-release; do
 	printf 'fixture: %s\n' "$member" > "$work/payload/$member"
 done
 cat > "$work/payload/bin/launch" <<'SCRIPT'
@@ -126,7 +126,7 @@ SCRIPT
 pack() {
 	tar -czf "$work/assets/$bundle" -C "$work/payload" \
 		bin/docker bin/docker-cli bin/launch bin/microstacks-init bin/runtime bin/vfkit \
-		boot/cmdline boot/docker-engine-version boot/images.tar boot/initrd.img boot/kernel "$@"
+		boot/cmdline boot/docker-engine-version boot/images.tar boot/initrd.img boot/kernel boot/kernel-release "$@"
 	checksum "$bundle"
 	printf '{"layers":[{"digest":"sha256:%s"}]}\n' "$(awk '{print $1}' "$work/assets/$bundle.sha256")" > "$work/manifest.json"
 	if command -v shasum >/dev/null 2>&1; then
