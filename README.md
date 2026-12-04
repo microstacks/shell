@@ -104,11 +104,11 @@ COMPONENT  wordpress:7.0.2   Microstacks   10.45.0.1   running  ...     wordpres
 SERVICE    mysql:9.7.1       Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local/mysql/1
 ```
 
-Scale MySQL by one vector, then start the staged vector:
+Scale the WordPress root component by one vector, then start its second instance:
 
 ```sh
-stack scale wordpress.microstacks.local/mysql
-stack snap -r wordpress.microstacks.local/mysql
+stack scale wordpress.microstacks.local/
+stack snap wordpress.microstacks.local/2
 ```
 
 ## Multi-node
@@ -195,8 +195,7 @@ filesystem composition rules, lifecycle and reconciliation, virtual service
 and transport addresses, relative and absolute component routes, component
 selection after scaling, WordPress with MySQL, worker placement, and scaled
 dependencies split across nodes. The example group additionally validates Redis
-replication, Redis Cluster, MongoDB replication, and MongoDB sharding. Open WebUI
-is excluded because it requires a local model workload.
+replication, Redis Cluster, MongoDB replication, and MongoDB sharding.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
