@@ -49,18 +49,19 @@ need a public artifact endpoint; do not expose a private source repository
 just to serve release files. The asset endpoint must use HTTPS and serve files
 at `<base>/<tag>/<asset>`.
 
-Ship the four Shell binaries and matching SHA-256 files. The macOS install also
-requires `microstacks-runtime-darwin-arm64.pkg` and
-`microstacks-runtime-darwin-amd64.pkg`, each with a matching `.sha256`.
-Do not publish an install for an architecture whose runtime package has not
-been built and verified. Check the running guest's Docker Engine version against
+Ship the CLI binaries and matching SHA-256 files in the draft release. Publish
+the macOS bundle as an OCI artifact in `microstacks/sandbox` and pin the
+manifest digest in `install.sh`. Only Apple Silicon gets a bundled VM in this
+alpha. Check the guest's Docker Engine version against
 the [Docker Engine security release notes](https://docs.docker.com/engine/release-notes/).
 The CLI's minimum supported Docker version is an API compatibility floor, not a
 security baseline for the VM.
 
-The package must provision and start the Docker VM without Docker Desktop,
-initialize a Swarm manager, provide the host-only API
-at `127.0.6.7:1983`, and start the host resolver on `192.168.64.1:53`.
+The installer downloads the OCI manifest and its bundle from Docker Hub over
+HTTPS. It shows layer progress, verifies both digests, and starts the Docker VM
+directly without Docker Desktop or a Docker client. The VM starts a Swarm manager
+named `sandbox`, which appears in the `NODE` column of `stack ps`. The host-only
+API is at `127.0.6.7:1983` and the host resolver listens on `192.168.64.1:53`.
 It must not install a global DNS override. The installer adds only
 `/etc/resolver/microstacks.local`, after verifying both services are ready.
 Keep the runtime source out of the public artifact endpoint.
@@ -78,13 +79,13 @@ macOS environment that supports running the nested Linux VM:
 5. Check normal Internet DNS and rerun the installer to verify that it leaves
    unrelated settings and existing deployments intact.
 
-Run `sh tests/installer.sh` for the command-level checks. Those checks mock
-the runtime package and DNS; they are not a VM boot test.
+Run `sh tests/installer.sh` for the command-level checks. Those checks use a
+fixture bundle and mock the running VM and DNS; they are not a VM boot test.
 
-For a local install using real artifacts before uploading them, set
-`MICROSTACKS_RELEASE_DIR` to the directory containing the binaries, runtime
-package, and checksums. The installer uses the same verification and readiness
-checks as an HTTPS install.
+For a local install before uploading the CLI assets, set `MICROSTACKS_RELEASE_DIR`
+to the directory containing the binaries and checksums. The macOS installer
+still downloads the pinned VM bundle from Docker Hub, so this exercises the
+same registry and readiness checks as a public install.
 
 On macOS, the installer selects the CLI for the physical CPU, even when
 the invoking terminal runs under Rosetta. To update an existing installation
@@ -104,8 +105,8 @@ sh uninstall.sh
 Use the same `MICROSTACKS_PREFIX` used for installation, if nondefault. The
 installer records which executable and resolver file it owns. If a file has
 been replaced or the resolver was already present, the uninstaller leaves it
-alone. For the local alpha test package, the uninstaller also removes the
-active runtime directory and forgets its package receipt after moving it aside.
+alone. The uninstaller archives the active runtime directory. For older local
+test installs, it also forgets the macOS package receipt.
 
 For the previous per-user install, use `sh uninstall.sh --legacy --dry-run`
 and then `sh uninstall.sh --legacy`. This stops the old VMs and edge,

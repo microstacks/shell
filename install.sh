@@ -14,11 +14,16 @@ assets=${MICROSTACKS_RELEASE_DIR:-}
 domain=microstacks.local
 manager=http://127.0.6.7:1983
 resolver=192.168.64.1
+runtime=/usr/local/libexec/microstacks-alpha-dev
 cli=no
 dns=yes
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/microstacks-install.XXXXXX")
+staging=
+lock=
 
 cleanup() {
+	if [ -n "$staging" ]; then $sudo rm -rf -- "$staging"; fi
+	if [ -n "$lock" ]; then $sudo rmdir -- "$lock"; fi
 	rm -rf "$temporary"
 }
 trap cleanup EXIT
@@ -120,6 +125,116 @@ binary() {
 		arm64:Mach-O\ 64-bit\ executable\ arm64*|amd64:Mach-O\ 64-bit\ executable\ x86_64*) ;;
 		*) fail "$asset does not contain the expected $architecture macOS executable: $format" ;;
 	esac
+}
+
+registry() {
+	printf 'header = "Authorization: Bearer %s"\n' "$token" |
+		curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 --config - "$@"
+}
+
+manifest() {
+	case "$architecture" in
+		arm64) pinned=sha256:7a46852b918d9b64673722ce9c783d609dad4d359a267dc754fc5c7dda2b863e ;;
+		*) fail "this alpha does not provide a macOS runtime for $architecture" ;;
+	esac
+	origin=https://registry-1.docker.io/v2/microstacks/sandbox
+	token_url='https://auth.docker.io/token?service=registry.docker.io&scope=repository:microstacks/sandbox:pull'
+	curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 \
+		"$token_url" -o "$temporary/token.json" || fail "could not authenticate the public VM bundle download"
+	token=$(plutil -extract token raw -o - "$temporary/token.json") || fail "invalid Docker Hub token response"
+	case "$token" in ''|*[!A-Za-z0-9._-]*) fail "invalid Docker Hub token" ;; esac
+	file=$temporary/manifest.json
+	registry -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+		"$origin/manifests/$pinned" -o "$file" || fail "could not fetch the pinned VM manifest"
+	[ "sha256:$(fingerprint "$file")" = "$pinned" ] || fail "VM manifest digest mismatch"
+	[ "$(plutil -extract artifactType raw -o - "$file")" = application/vnd.microstacks.sandbox.v1 ] &&
+		[ "$(plutil -extract layers.0.mediaType raw -o - "$file")" = application/vnd.microstacks.sandbox.bundle.v1.tar+gzip ] &&
+		! plutil -extract layers.1 raw -o - "$file" >/dev/null 2>&1 || fail "invalid VM manifest"
+	blob=$(plutil -extract layers.0.digest raw -o - "$file") || fail "missing VM bundle digest"
+	case "$blob" in sha256:*) actual=${blob#sha256:} ;; *) fail "invalid VM bundle digest" ;; esac
+	case "$actual" in *[!a-f0-9]*) fail "invalid VM bundle digest" ;; esac
+	[ "${#actual}" -eq 64 ] || fail "invalid VM bundle digest"
+}
+
+unpack() {
+	programs='docker docker-cli launch microstacks-init runtime vfkit'
+	files='cmdline docker-engine-version images.tar initrd.img kernel'
+	archive=$temporary/runtime.tar
+	contents=$temporary/runtime
+	mkdir -p "$contents/bin" "$contents/boot"
+	{
+		for name in $programs; do printf 'bin/%s\n' "$name"; done
+		for name in $files; do printf 'boot/%s\n' "$name"; done
+	} | LC_ALL=C sort > "$temporary/expected"
+	gzip -dc "$1" > "$archive" || fail "could not decompress the runtime bundle"
+	/usr/bin/tar -tf "$archive" > "$temporary/members" || fail "could not read the runtime bundle"
+	LC_ALL=C sort "$temporary/members" > "$temporary/actual"
+	cmp -s "$temporary/expected" "$temporary/actual" || fail "unexpected files in the runtime bundle"
+	while IFS= read -r member; do
+		# Stream only known files. Do not materialize archive links or paths.
+		/usr/bin/tar -xOf "$archive" "$member" > "$contents/$member" &&
+			[ -s "$contents/$member" ] || fail "invalid runtime bundle member: $member"
+	done < "$temporary/expected"
+}
+
+pull() {
+	layer=$(printf '%.12s' "$actual")
+	printf 'Pulling from microstacks/sandbox\n%s: Pulling fs layer\n' "$layer"
+	set --
+	if [ -t 2 ]; then
+		set -- --no-silent --progress-bar
+	fi
+	registry "$@" "$origin/blobs/$blob" -o "$temporary/runtime.tar.gz" || fail "could not download the VM bundle"
+	printf '%s: Verifying Checksum\n' "$layer"
+	[ "$(fingerprint "$temporary/runtime.tar.gz")" = "$actual" ] || fail "VM bundle digest mismatch"
+	printf '%s: Download complete\n' "$layer"
+}
+
+reserve() {
+	$sudo mkdir "$runtime.lock" || fail "another runtime installation is in progress"
+	lock=$runtime.lock
+}
+
+bundle() {
+	manifest
+	marker=$runtime/runtime.receipt
+	if [ -e "$runtime" ] || [ -L "$runtime" ]; then
+		[ -d "$runtime" ] && [ ! -L "$runtime" ] && [ "$(stat -f %u "$runtime")" = 0 ] &&
+			[ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(stat -f %u "$marker")" = 0 ] &&
+			grep -qx 'microstacks-runtime-v1' "$marker" &&
+			grep -qx "sha256=$actual" "$marker" ||
+			fail "a different runtime is installed; archive it with uninstall.sh first, or use --cli-only"
+		if ready; then return; fi
+		reserve
+	else
+		if curl --noproxy '*' -fs --max-time 2 "$manager/_ping" >/dev/null; then
+			fail "a manager is already listening at $manager; stop it before installing the runtime"
+		fi
+		pull
+		unpack "$temporary/runtime.tar.gz"
+		printf 'microstacks-runtime-v1\nsha256=%s\n' "$actual" > "$temporary/runtime.receipt"
+		$sudo mkdir -p "${runtime%/*}"
+		reserve
+		[ ! -e "$runtime" ] && [ ! -L "$runtime" ] || fail "the runtime directory appeared during installation"
+		staging=$($sudo mktemp -d "$runtime.staging.XXXXXXXX")
+		$sudo install -d -o root -g wheel -m 0755 "$staging/bin" "$staging/boot"
+		for name in $programs; do
+			$sudo install -o root -g wheel -m 0755 "$contents/bin/$name" "$staging/bin/$name"
+		done
+		for name in $files; do
+			mode=0644
+			if [ "$name" = images.tar ]; then mode=0600; fi
+			$sudo install -o root -g wheel -m "$mode" "$contents/boot/$name" "$staging/boot/$name"
+		done
+		$sudo install -o root -g wheel -m 0644 "$temporary/runtime.receipt" "$staging/runtime.receipt"
+		$sudo chmod 0755 "$staging"
+		$sudo mv "$staging" "$runtime"
+		staging=
+	fi
+	printf 'Starting the Microstacks Docker VM...\n'
+	$sudo /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin "$runtime/bin/launch" ||
+		fail "the macOS runtime could not be started"
+	wait_for_runtime
 }
 
 ready() {
@@ -398,17 +513,12 @@ if [ "$system" = darwin ]; then
 		installed=$(fingerprint "$stack") || fail "could not verify the installed CLI"
 		grep -qx "sha256=$installed" "$receipt" || fail "the installed CLI has changed since installation"
 	else
-		package=microstacks-runtime-darwin-${architecture}.pkg
 		resolver_file=/etc/resolver/$domain
 		printf 'nameserver %s\nport 53\n' "$resolver" > "$temporary/resolver"
 		if [ -L "$resolver_file" ] || { [ -e "$resolver_file" ] && ! cmp -s "$temporary/resolver" "$resolver_file"; }; then
 			fail "$resolver_file already exists with different settings; leaving it unchanged"
 		fi
-		download "$package"
-		printf 'Installing and starting the Microstacks Docker VM...\n'
-		$sudo /usr/sbin/installer -pkg "$temporary/$package" -target / -dumplog ||
-			fail "the macOS runtime package could not be installed; see /var/log/install.log"
-		wait_for_runtime
+		bundle
 		if [ ! -e "$resolver_file" ]; then
 			$sudo mkdir -p /etc/resolver
 			$sudo install -o root -g wheel -m 0644 "$temporary/resolver" "$resolver_file"

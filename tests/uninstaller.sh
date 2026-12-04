@@ -118,4 +118,12 @@ test ! -e "$stack" && test ! -e "$receipt" && test ! -e "$work/package"
 test "$(cat "$work/processes")" = '789 /bin/sleep 500'
 test -f "$resolver"
 test -f "$runtime".backup.*/microstacks-alpha-dev/state/host.raw
-printf 'Uninstaller fixtures passed (preview, backup, active manager guard, purge, and receipt ownership).\n'
+
+mkdir -p "$runtime/state"
+printf 'bundle runtime data\n' > "$runtime/state/host.raw"
+printf 'microstacks-runtime-v1\nsha256=fixture\n' > "$runtime/runtime.receipt"
+run
+test ! -e "$runtime"
+grep -ql 'bundle runtime data' "$runtime".backup.*/microstacks-alpha-dev/state/host.raw
+! grep -q 'Forget package receipt' "$work/output"
+printf 'Uninstaller fixtures passed (preview, backup, active manager guard, purge, bundle, and receipt ownership).\n'

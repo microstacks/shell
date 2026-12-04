@@ -195,7 +195,10 @@ else
 	fi
 	if pkgutil --pkg-info "$package" >/dev/null 2>&1; then forget=yes; fi
 	if exists "$runtime"; then
-		if [ "$forget" = yes ] || signature "$init" 'github.com/microstacks/init'; then
+		marker=$runtime/runtime.receipt
+		if file "$marker" && [ "$(stat -f %u "$marker")" = 0 ] && grep -qx 'microstacks-runtime-v1' "$marker"; then
+			installed=yes
+		elif [ "$forget" = yes ] || signature "$init" 'github.com/microstacks/init'; then
 			installed=yes
 		else
 			fail "unrecognized runtime directory: $runtime"

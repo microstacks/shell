@@ -22,10 +22,10 @@ traversal, and service mobility are not part of this release.
 - a reachable Docker API on each worker selected by `stack snap`
 - Go 1.26 or newer when building from source
 
-On macOS, the installer needs a matching runtime package. That package starts
-the Docker VM; the installer verifies runtime readiness and configures the local
-`microstacks.local` resolver. Linux runs directly on the host with rootful
-Docker Engine; it does not require a VM.
+On Apple Silicon Macs, the installer fetches the VM bundle from Docker Hub by
+digest, starts the Docker VM, and configures the `microstacks.local` resolver.
+No existing Docker installation is required. Linux runs directly on the host
+with rootful Docker Engine; it does not require a VM.
 
 ## Install
 

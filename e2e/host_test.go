@@ -62,6 +62,15 @@ func TestInstalledRuntimeSmoke(t *testing.T) {
 	})
 	steps.command("Start smoke Vector Map", "snap", "-r", domain)
 	steps.running("Installed runtime runs the router and root", domain, 2)
+	steps.step("Running vectors show the Sandbox node name", func(t *testing.T) {
+		for _, line := range strings.Split(strings.TrimSpace(steps.output), "\n")[1:] {
+			fields := strings.Fields(line)
+			if len(fields) < 3 || fields[2] != "sandbox" {
+				t.Fatalf("expected sandbox in the NODE column:\n%s", steps.output)
+			}
+		}
+		t.Logf("stack ps -r %s:\n%s", domain, steps.output)
+	})
 	steps.step("macOS resolves and serves the ingress hostname", func(t *testing.T) {
 		transport := &http.Transport{}
 		defer transport.CloseIdleConnections()

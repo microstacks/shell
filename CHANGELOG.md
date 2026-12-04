@@ -39,8 +39,8 @@ This alpha supports single-node and multi-node Docker Swarm deployments.
   newer. The installer can set up a single-node Swarm when needed.
 - Configure split DNS for `microstacks.local` on Linux hosts running
   `systemd-resolved` without changing the system's default DNS routes.
-- On macOS, install the bundled Docker VM and wait for both the Swarm manager
-  and the local DNS resolver before reporting success.
+- On Apple Silicon Macs, pull the VM bundle from Docker Hub by digest without
+  requiring Docker. Start the VM and wait for the Swarm manager and local DNS.
 - Use `--cli-only` to update the executable without restarting the runtime
   or changing DNS.
 
