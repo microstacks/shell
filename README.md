@@ -20,7 +20,7 @@ traversal, and service mobility are not part of this release.
 - Docker Engine 27 or newer
 - a Docker Swarm manager
 - a reachable Docker API on each worker selected by `stack snap`
-- Go 1.24 or newer when building from source
+- Go 1.26 or newer when building from source
 
 On macOS, the installer needs a matching runtime package. That package starts
 the Docker VM; the installer verifies runtime readiness and configures the local

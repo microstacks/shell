@@ -46,8 +46,10 @@ This alpha supports single-node and multi-node Docker Swarm deployments.
 
 ### Verification
 
-- Pass 461 end-to-end checks: 388 single-node, 32 multi-node, and 41 application
-  checks. The model-backed Open WebUI example and clean macOS host smoke test
-  were not run.
+- Pass 461 Docker end-to-end checks: 388 single-node, 32 multi-node, and 41
+  application checks. The model-backed Open WebUI example was not run.
+- Pass all 11 checks after a clean Apple Silicon macOS install, including
+  deployment and HTTP via the installed `microstacks.local` resolver. Intel
+  macOS was not tested.
 - Pass eight Docker-in-Docker installer cases across seven distributions,
   including a clean Ubuntu install from Docker's signed package repository.

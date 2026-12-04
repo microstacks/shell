@@ -53,8 +53,13 @@ Ship the four Shell binaries and matching SHA-256 files. The macOS install also
 requires `microstacks-runtime-darwin-arm64.pkg` and
 `microstacks-runtime-darwin-amd64.pkg`, each with a matching `.sha256`.
 Do not publish an install for an architecture whose runtime package has not
-been built and verified. The package must provision and start the Docker VM
-without Docker Desktop, initialize a Swarm manager, provide the host-only API
+been built and verified. Check the running guest's Docker Engine version against
+the [Docker Engine security release notes](https://docs.docker.com/engine/release-notes/).
+The CLI's minimum supported Docker version is an API compatibility floor, not a
+security baseline for the VM.
+
+The package must provision and start the Docker VM without Docker Desktop,
+initialize a Swarm manager, provide the host-only API
 at `127.0.6.7:1983`, and start the host resolver on `192.168.64.1:53`.
 It must not install a global DNS override. The installer adds only
 `/etc/resolver/microstacks.local`, after verifying both services are ready.
