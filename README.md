@@ -3,55 +3,36 @@ SPDX-License-Identifier: BUSL-1.1
 Change Date: Four years after first public distribution of this version under BUSL-1.1.
 Change License: MPL-2.0 (see LICENSE). -->
 
-# Microstacks CLI
+# Microstacks Shell Interface
 
 `stack` builds hierarchical Block Stacks on the filesystem and deploys them as
 Vector Maps on Docker Swarm. Dependencies use stable loopback endpoints, so
 the application describes its topology without Docker addresses or a service
 registry.
 
+Microstacks supports **macOS and Linux only**. The bundled macOS runtime
+requires Apple Silicon.
+
 This is an alpha release for evaluation. It supports single-node and
-multi-node Docker Swarms on a trusted network. The Microstacks Docker VM on
-macOS remains the default local runtime. Kubernetes, cross-cloud binding, NAT
-traversal, and service mobility are not part of this release.
+multi-node Docker Swarms on a trusted network.
+
+On macOS, Microstacks runs Docker Engine in its own VM. Docker Desktop is not
+required.
 
 ## Requirements
 
-- Docker Engine 27 or newer
-- a Docker Swarm manager
-- a reachable Docker API on each worker selected by `stack snap`
-- Go 1.26 or newer when building from source
-
-On Apple Silicon Macs, the installer fetches the VM bundle from Docker Hub by
-digest, starts the Docker VM, and configures the `microstacks.local` resolver.
-No existing Docker installation is required. Linux runs directly on the host
-with rootful Docker Engine; it does not require a VM.
-
-On Linux, use Docker Engine 29.10.1 or later, or a vendor build with equivalent
-security fixes, on every Swarm node. Docker Engine 27 is the compatibility
-floor, not the security baseline. See [Linux installation](docs/release.md#linux).
+- **macOS:** 14 (Sonoma) or later, on Apple Silicon.
+- **Linux:** Kernel 6.6 or later.
+- **Docker:** Rootful Docker Engine 27 or later on Linux (29.10.1 or later recommended).
+- **Go:** 1.26 or later (source builds only).
 
 ## Install
 
-After the alpha installer is published:
+Install the published alpha:
 
 ```sh
 curl -fsSL https://install.microstacks.com | sh
 ```
-
-On Linux, the installer reuses or installs Docker, starts a local manager if
-Swarm is inactive, and directs only `microstacks.local` lookups to Microstacks.
-Automatic DNS setup requires active `systemd-resolved`. If you manage your own
-resolver, pass `--external-dns` and forward that suffix to `127.0.6.53:53` on
-the same host. Use `--cli-only` to install only the executable.
-
-Existing Swarm workers are not converted into managers, and the installer
-does not open the Docker TCP API or grant new users access to the Docker socket.
-See [Linux installation and testing](docs/release.md#linux).
-
-On macOS, preview removal with `sh uninstall.sh --dry-run`. The uninstaller
-backs up runtime state by default. See [the macOS removal notes](docs/release.md#uninstall)
-for the legacy install and explicit purge options.
 
 For source development:
 
@@ -157,12 +138,6 @@ staged vector beneath the given map or path. Before starting a vector,
 Microstacks pulls the workload image and prepares the selected node through
 its Docker API.
 
-When moving from an earlier alpha build, stop the previous runtime agent on
-each node and recreate its Vector Maps.
-
-Do not publish an unauthenticated Docker API. The alpha expects every node API
-to be protected and reachable only from the trusted management network.
-
 Remove the Vector Map and the filesystem definition independently:
 
 ```sh
@@ -193,39 +168,17 @@ Vector Map commands operate on the configured local Docker runtime:
 | `snap` | Start staged vectors on a selected Swarm node |
 | `upgrade` | Reconcile vectors with their Block Stack |
 | `diff` | Compare a vector with its Block Stack |
+| `info` | Show the Docker endpoint and check Swarm manager readiness |
 | `ps` | List Vector Maps and vectors |
 | `kill` | Remove a vector or Vector Map |
 | `logs` | Read vector logs |
 
 Use `stack COMMAND --help` for command-specific flags.
 
-## Runtime
-
-`stack info` shows the runtime, the selected API endpoint, and whether the
-endpoint is an active Swarm manager. It exits nonzero when the API is
-unavailable or the node is not ready.
-
-`stack ps` displays bare vector names and dependency paths. The
-`docker://` prefix is still accepted on input for compatibility.
-
-`MICROSTACKS_HOST` explicitly selects a Docker endpoint on either platform.
-Without that override, macOS uses the Microstacks VM at
-`tcp://127.0.6.7:1983`, even when `DOCKER_HOST` points to Docker Desktop.
-On Linux, the CLI uses `DOCKER_HOST` when set and the native Docker socket
-otherwise.
-
-The release does not maintain a runtime database. Block Stacks are ordinary
-files; Vector Maps are discovered from Docker service labels.
-
 ## Development
 
-The module replacement in `go.mod` selects the sibling `stack` checkout:
-
-```text
-launch/
-|-- shell/
-`-- stack/
-```
+When building from source, check out `microstacks/stack` as a sibling directory
+named `stack`. Shell's `go.mod` resolves it at `../stack`.
 
 ```sh
 go test ./...
