@@ -38,12 +38,16 @@ MICROSTACKS_RELEASE_DIR=/path/to/artifacts sh tests/linux.sh
 MICROSTACKS_RELEASE_DIR=/path/to/artifacts sh tests/linux.sh ubuntu-packages
 ```
 
+## Packaging
+
 Build against an exact Stack revision and prepare a draft before publishing
-the Shell release. When building in GitHub Actions, the cross-repository
-checkout of private Stack needs a read-only credential. Unauthenticated
-installers need a public artifact endpoint; do not expose a private source
-repository just to serve release files. The asset endpoint must use HTTPS
-and serve files at `<base>/<tag>/<asset>`.
+the Shell release. Tag Stack first. The matching Shell tag builds the CLI
+artifacts, installer, and release notes into a draft; the workflow does not
+publish it. When building in GitHub Actions, the cross-repository checkout
+of private Stack needs a read-only credential. Unauthenticated installers
+need a public artifact endpoint; do not expose a private source repository
+just to serve release files. The asset endpoint must use HTTPS and serve files
+at `<base>/<tag>/<asset>`.
 
 Ship the four Shell binaries and matching SHA-256 files. The macOS install also
 requires `microstacks-runtime-darwin-arm64.pkg` and

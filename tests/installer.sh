@@ -42,7 +42,7 @@ case "${0##*/}" in
 				printf 'manager\n' >> "$work/events"
 				test "${fixture_ready:-yes}" = yes
 				printf '{}\n' > "$destination" ;;
-			https://fixture.example/releases/v0.1.0-alpha.2/*)
+		https://fixture.example/releases/v0.1.0-alpha.1/*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
@@ -82,8 +82,9 @@ run() (
 	fixture_system=$1 fixture_ready=$2
 	shift 2
 	export fixture_system fixture_ready
+	unset MICROSTACKS_VERSION
 	PATH="$work/bin:$PATH" \
-		MICROSTACKS_PREFIX="$work/prefix" MICROSTACKS_VERSION=v0.1.0-alpha.2 \
+		MICROSTACKS_PREFIX="$work/prefix" \
 		MICROSTACKS_RELEASE_DIR=${fixture_assets:-} \
 		MICROSTACKS_RELEASE_BASE=https://fixture.example/releases \
 		sh "$work/install.sh" "$@" > "$work/output" 2>&1

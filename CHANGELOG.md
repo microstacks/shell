@@ -5,19 +5,49 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
-## v0.1.0-alpha.2
-
-- Place staged vectors on Docker Swarm nodes by ID, hostname, or node IP.
-- Prepare each selected worker through its Docker API without installing the
-  `stack` CLI on that node.
-- Add an isolated two-node DIND test for placement and cross-node dependency
-  traffic.
-- Continue to exclude Kubernetes, cross-cloud binding, and service mobility.
-
 ## v0.1.0-alpha.1
 
-- Build Block Stacks with `map`, `mount`, and `import`.
-- Deploy and inspect single-host Docker Vector Maps.
-- Scale, snap, upgrade, diff, log, and remove local vectors.
-- Add a focused, opt-in Docker end-to-end suite.
-- Exclude Kubernetes, multi-host, federation, and service-mobility commands.
+Define your stack once and deploy it anywhere. This is the first public release
+of Microstacks.
+
+### Block Stack
+
+A Block Stack is the filesystem definition of an application. It describes a
+stack as a dependency hierarchy of router, component, and service blocks.
+
+### Vector Map
+
+A Vector Map is a deployment of a Block Stack. It lets you deploy and scale
+individual block instances, called vectors, on a single node or across
+multiple nodes.
+
+### Capabilities
+
+This alpha supports single-node and multi-node Docker Swarm deployments.
+
+- `stack map`: Create a Block Stack and define its router.
+- `stack mount`: Mount a component at an HTTP path.
+- `stack import`: Add a service dependency to the stack.
+- `stack deploy`: Deploy a Block Stack as a Vector Map, or stage it for later
+  placement.
+- `stack snap`: Place and start staged vectors on a selected node.
+- `stack scale`: Stage one additional vector at an existing vector path.
+
+### Installation
+
+- Install natively on Linux (amd64 and arm64) with rootful Docker Engine 27 or
+  newer. The installer can set up a single-node Swarm when needed.
+- Configure split DNS for `microstacks.local` on Linux hosts running
+  `systemd-resolved` without changing the system's default DNS routes.
+- On macOS, install the bundled Docker VM and wait for both the Swarm manager
+  and the local DNS resolver before reporting success.
+- Use `--cli-only` to update the executable without restarting the runtime
+  or changing DNS.
+
+### Verification
+
+- Pass 461 end-to-end checks: 388 single-node, 32 multi-node, and 41 application
+  checks. The model-backed Open WebUI example and clean macOS host smoke test
+  were not run.
+- Pass eight Docker-in-Docker installer cases across seven distributions,
+  including a clean Ubuntu install from Docker's signed package repository.

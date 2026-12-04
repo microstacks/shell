@@ -25,12 +25,27 @@ jobs:
           ref: ${{ github.ref_name }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.26.11'
           cache: true
       - name: Build
         env:
           VERSION: ${{ github.ref_name }}
         run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "Invalid release version: $VERSION" >&2
+            exit 1
+          fi
+          awk -v heading="## $VERSION" '
+            $0 == heading { found=1; next }
+            found && /^## / { exit }
+            found { print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md > release-notes.md
+          mkdir -p artifacts
+          sed "s/^version=\${MICROSTACKS_VERSION:-[^}]*}/version=\${MICROSTACKS_VERSION:-$VERSION}/" \
+            install.sh > artifacts/install.sh
+          sh -n artifacts/install.sh
+          (cd artifacts && sha256sum install.sh > install.sh.sha256)
           go mod edit -replace github.com/microstacks/stack=./stack
           go test ./...
           for os in linux darwin; do
@@ -38,15 +53,18 @@ jobs:
               name=stack-${os}-${arch}
               GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
                 -ldflags "-s -w -X github.com/microstacks/shell/version.Version=${VERSION#v}" \
-                -o "$name" .
-              sha256sum "$name" > "$name.sha256"
+                -o "artifacts/$name" .
+              (cd artifacts && sha256sum "$name" > "$name.sha256")
             done
           done
       - uses: softprops/action-gh-release@v2
         with:
+          draft: true
           prerelease: true
+          body_path: release-notes.md
           files: |
-            stack-*
+            artifacts/*
+            CHANGELOG.md
             LICENSE
             LICENSE-MPL
             NOTICE
