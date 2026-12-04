@@ -15,6 +15,13 @@ Engine 27 or newer first. The runtime needs an eBPF-capable kernel with TCX
 support (Linux 6.6 or later upstream). On a non-systemd host, Docker must be
 running or managed by OpenRC.
 
+Use rootful [Docker Engine 29.10.1](https://docs.docker.com/engine/release-notes/29/#29101)
+or later on Linux, or a supported vendor build with equivalent security fixes.
+This applies to the manager and every worker. The installer's Docker Engine 27
+check is an API compatibility floor; it does not verify security patches or
+upgrade an existing engine. Keep the host kernel and container runtime patched
+through their vendor update channels.
+
 The default setup requires active `systemd-resolved`. It registers the
 route-only domain `~microstacks.local` on a dedicated link and leaves the system
 resolver configuration, default DNS routes, and LAN interfaces alone. The
@@ -70,7 +77,9 @@ Before publishing the draft or switching the install hostname to it, test
 the finished installer and its exact assets on a clean physical Mac or a
 macOS environment that supports running the nested Linux VM:
 
-1. Download the installer from the candidate HTTPS endpoint without signing in.
+1. Download the installer and binary assets from the draft while signed in.
+   Verify their checksums and run the installer with `MICROSTACKS_RELEASE_DIR`
+   set to the directory containing those assets.
 2. Run it on the clean Mac, with no Docker Desktop or existing Microstacks VM.
 3. Check `stack --version`, then `stack ps` with no runtime overrides.
 4. Run `MICROSTACKS_E2E_HOST=1 go test ./e2e -run '^TestInstalledRuntimeSmoke$' -count=1`
@@ -78,6 +87,9 @@ macOS environment that supports running the nested Linux VM:
    installed resolver, and removes that deployment.
 5. Check normal Internet DNS and rerun the installer to verify that it leaves
    unrelated settings and existing deployments intact.
+
+After publishing, verify that the public installer URL and release assets
+can be downloaded without signing in.
 
 Run `sh tests/installer.sh` for the command-level checks. Those checks use a
 fixture bundle and mock the running VM and DNS; they are not a VM boot test.

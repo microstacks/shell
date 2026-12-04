@@ -27,6 +27,10 @@ digest, starts the Docker VM, and configures the `microstacks.local` resolver.
 No existing Docker installation is required. Linux runs directly on the host
 with rootful Docker Engine; it does not require a VM.
 
+On Linux, use Docker Engine 29.10.1 or later, or a vendor build with equivalent
+security fixes, on every Swarm node. Docker Engine 27 is the compatibility
+floor, not the security baseline. See [Linux installation](docs/release.md#linux).
+
 ## Install
 
 After the alpha installer is published:

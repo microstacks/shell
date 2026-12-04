@@ -35,8 +35,9 @@ This alpha supports single-node and multi-node Docker Swarm deployments.
 
 ### Installation
 
-- Install natively on Linux (amd64 and arm64) with rootful Docker Engine 27 or
-  newer. The installer can set up a single-node Swarm when needed.
+- Install natively on Linux (amd64 and arm64) with rootful Docker Engine. Use
+  Engine 29.10.1 or later, or a vendor build with equivalent security fixes.
+  The installer can set up a single-node Swarm when needed.
 - Configure split DNS for `microstacks.local` on Linux hosts running
   `systemd-resolved` without changing the system's default DNS routes.
 - On Apple Silicon Macs, pull the VM bundle from Docker Hub by digest without
@@ -48,8 +49,8 @@ This alpha supports single-node and multi-node Docker Swarm deployments.
 
 - Pass 461 Docker end-to-end checks: 388 single-node, 32 multi-node, and 41
   application checks. The model-backed Open WebUI example was not run.
-- Pass all 11 checks after a clean Apple Silicon macOS install, including
-  deployment and HTTP via the installed `microstacks.local` resolver. Intel
-  macOS was not tested.
+- Pass all 12 checks after a clean Apple Silicon macOS install with Docker
+  Desktop quit, including deployment and HTTP via the installed
+  `microstacks.local` resolver. Intel macOS was not tested.
 - Pass eight Docker-in-Docker installer cases across seven distributions,
   including a clean Ubuntu install from Docker's signed package repository.
