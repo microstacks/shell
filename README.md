@@ -51,16 +51,30 @@ go test ./...
 
 ## Examples
 
-After installing Microstacks, run each example in a fresh working directory.
+Deploy these examples directly from GitHub. The guides show each Block Stack's
+structure and the `scale` and `snap` steps for deployments that use `--stage`.
 
-| Example | GitHub repository | Shows |
+| Example | GitHub repository | Deploy |
 | --- | --- | --- |
-| [WordPress and MySQL](examples/wordpress/README.md) | [wordpress](https://github.com/microstacks/wordpress) | Deploy on one node or [place vectors on multiple nodes](https://github.com/microstacks/wordpress#deploy-on-multiple-nodes). |
-| [Redis replication](examples/redis-replication/README.md) | [redis-rs](https://github.com/microstacks/redis-rs) | Run a primary and two replicas behind a Redis Insight UI. |
-| [Redis Cluster](examples/redis-cluster/README.md) | [redis-cluster-example](https://github.com/microstacks/redis-cluster-example) | Bootstrap a six-instance Redis Cluster. |
-| [MongoDB replica set](examples/mongodb-replica-set/README.md) | [mongo-rs](https://github.com/microstacks/mongo-rs) | Initialize three MongoDB members with stable instance endpoints. |
-| [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md) | [mongo-cluster](https://github.com/microstacks/mongo-cluster) | Compose a query router, config servers, and two shards. |
-| [Open WebUI and Ollama](examples/open-webui/README.md) | [open-webui](https://github.com/microstacks/open-webui) | Connect a web UI to a model server and pull a model at deployment. |
+| [WordPress and MySQL](examples/wordpress/README.md) | [wordpress](https://github.com/microstacks/wordpress) | `stack deploy github.com/microstacks/wordpress` |
+| [Redis replication](examples/redis-replication/README.md) | [redis-rs](https://github.com/microstacks/redis-rs) | `stack deploy --stage github.com/microstacks/redis-rs` |
+| [Redis Cluster](examples/redis-cluster/README.md) | [redis-cluster-example](https://github.com/microstacks/redis-cluster-example) | `stack deploy --stage github.com/microstacks/redis-cluster-example redis-cluster.microstacks.local` |
+| [MongoDB replica set](examples/mongodb-replica-set/README.md) | [mongo-rs](https://github.com/microstacks/mongo-rs) | `stack deploy --stage github.com/microstacks/mongo-rs` |
+| [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md) | [mongo-cluster](https://github.com/microstacks/mongo-cluster) | `stack deploy --stage github.com/microstacks/mongo-cluster` |
+| [Open WebUI and Ollama](examples/open-webui/README.md) | [open-webui](https://github.com/microstacks/open-webui) | `stack deploy github.com/microstacks/open-webui` |
+
+The same WordPress Block Stack also supports
+[multi-node placement](https://github.com/microstacks/wordpress#deploy-on-multiple-nodes).
+
+### Scale WordPress
+
+After deploying WordPress, add and start a second WordPress vector without
+scaling MySQL:
+
+```sh
+stack scale wordpress.microstacks.local/
+stack snap wordpress.microstacks.local/2
+```
 
 ## Commands
 

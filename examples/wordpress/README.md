@@ -5,64 +5,48 @@ Change License: MPL-2.0 (see ../../LICENSE). -->
 
 # WordPress and MySQL
 
-WordPress is the root component. It reaches its MySQL dependency at
-`127.0.0.1:3306`. Caddy exposes WordPress over HTTP.
+Requires [Microstacks alpha.2](https://github.com/microstacks/shell/releases/tag/v0.1.0-alpha.2) or later.
 
-## Define
+## Structure
 
-Run these commands in a fresh working directory. The passwords are for this
-local example only.
-
-```sh
-stack map caddy:2 wordpress -- \
-  caddy reverse-proxy --from :80 --to 127.0.0.1:80
-
-stack mount \
-  --env WORDPRESS_DB_HOST=127.0.0.1:3306 \
-  --env WORDPRESS_DB_NAME=wordpress \
-  --env WORDPRESS_DB_USER=root \
-  --env WORDPRESS_DB_PASSWORD=wordpress \
-  wordpress:7.0.2 wordpress/
-
-stack import \
-  --env MYSQL_DATABASE=wordpress \
-  --env MYSQL_ROOT_PASSWORD=wordpress \
-  mysql:9.7.1 wordpress/mysql
-
-stack ls -r wordpress
-```
+Router: Caddy.
 
 ```text
-wordpress                  router     caddy:2
-`-- /                      component  wordpress:7.0.2
-    `-- /mysql             service    mysql:9.7.1
+/                      WordPress (component)
+`-- mysql              MySQL (service)
 ```
 
 ## Deploy
 
 ```sh
-stack deploy wordpress wordpress.microstacks.local
-stack ps -r wordpress.microstacks.local
+stack deploy github.com/microstacks/wordpress
 ```
 
-When the vectors are running, open
-[wordpress.microstacks.local](http://wordpress.microstacks.local/) and complete
-the WordPress setup. Create a post and reload it to check the database
-connection.
+Open [WordPress](http://wordpress.microstacks.local/). WordPress reaches MySQL at `127.0.0.1:3306`.
 
 ## Scale
 
-Add a second WordPress vector while leaving MySQL at one instance:
+Add and start a second WordPress vector without scaling MySQL:
 
 ```sh
 stack scale wordpress.microstacks.local/
 stack snap wordpress.microstacks.local/2
-stack ps -r wordpress.microstacks.local
 ```
 
-## Clean Up
+## Deploy on Multiple Nodes
+
+Use the same Block Stack on an existing Swarm. Run against its manager and
+replace `worker-1` and the sample API endpoint with your worker's details.
 
 ```sh
-stack kill -r wordpress.microstacks.local
-stack rm -r wordpress
+docker node update \
+  --label-add com.microstacks.runtime.docker.endpoint=tcp://10.45.0.2:2375 worker-1 && \
+stack deploy --stage github.com/microstacks/wordpress wordpress-multi.microstacks.local && \
+stack snap wordpress-multi.microstacks.local && \
+stack snap wordpress-multi.microstacks.local/mysql/1 worker-1 && \
+stack snap wordpress-multi.microstacks.local/1
 ```
+
+Open [WordPress](http://wordpress-multi.microstacks.local/). The router and
+WordPress run on the manager; MySQL runs on the worker. The endpoint stays
+`127.0.0.1:3306`.
