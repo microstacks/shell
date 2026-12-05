@@ -5,6 +5,12 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## v0.1.0-alpha.4
+
+Fixed Ollama generation in the chatbot example. The default Overlay now
+preserves the model runner's private loopback socket while rewriting binds
+only for declared vector endpoints.
+
 ## v0.1.0-alpha.3
 
 `stack deploy` can bind a router to a specific host IP address. Deployments

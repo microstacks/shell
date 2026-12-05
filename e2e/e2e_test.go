@@ -579,7 +579,7 @@ func bootstrap(t *testing.T) string {
 	t.Helper()
 	image := strings.TrimSpace(os.Getenv("MICROSTACKS_E2E_OVERLAY_IMAGE"))
 	if image == "" {
-		image = "microstacks/overlay:0.1.0-alpha.2"
+		image = "microstacks/overlay:0.1.0-alpha.4"
 	}
 	if output, err := command(time.Minute, "docker", "image", "inspect", image); err != nil {
 		t.Fatalf("load the runtime image %s before running this suite: %v\n%s", image, err, output)
