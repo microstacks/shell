@@ -5,16 +5,21 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Microstacks Shell Interface
 
-`stack` builds hierarchical Block Stacks on the filesystem and deploys them as
-Vector Maps on Docker Swarm. Dependencies use stable loopback endpoints, so
-the application describes its topology without Docker addresses or a service
-registry.
+**Microstacks Shell** provides the `stack` command-line interface for defining,
+deploying, and scaling distributed systems on Docker Swarm.
+
+A distributed system is defined as a hierarchical **Block Stack** on the
+filesystem. Dependencies use static virtual loopback endpoints rather than
+infrastructure-assigned addresses, so application connectivity does not depend
+on where individual services run. Deploying a Block Stack creates a **Vector
+Map**, the running deployment whose vectors establish connectivity between
+blocks.
+
+This alpha release supports single-node and multi-node Docker Swarms on trusted
+networks. It is intended for evaluation and development.
 
 Microstacks supports **macOS and Linux only**. The bundled macOS runtime
 requires Apple Silicon.
-
-This is an alpha release for evaluation. It supports single-node and
-multi-node Docker Swarms on a trusted network.
 
 On macOS, Microstacks runs Docker Engine in its own VM. Docker Desktop is not
 required.
@@ -41,109 +46,19 @@ go build -o build/stack .
 go test ./...
 ```
 
-## WordPress
+## Examples
 
-Create a working directory. Each stack is stored in its own directory beneath
-it.
+After installing Microstacks, run each example in a fresh working directory.
 
-```sh
-mkdir wordpress-demo
-cd wordpress-demo
-```
-
-Create the router:
-
-```sh
-stack map caddy:2 wordpress -- \
-  caddy reverse-proxy --from :80 --to 127.0.0.1:80
-```
-
-Mount WordPress as the root component:
-
-```sh
-stack mount \
-  --env WORDPRESS_DB_HOST=127.0.0.1:3306 \
-  --env WORDPRESS_DB_USER=root \
-  --env WORDPRESS_DB_PASSWORD=wordpress \
-  wordpress:7.0.2 wordpress/
-```
-
-Import MySQL as a service dependency:
-
-```sh
-stack import \
-  --env MYSQL_DATABASE=wordpress \
-  --env MYSQL_ROOT_PASSWORD=wordpress \
-  mysql:9.7.1 wordpress/mysql
-```
-
-Inspect the filesystem definition:
-
-```sh
-stack ls -r wordpress
-```
-
-```text
-TYPE       IMAGE             HASH          BLOCK
-ROUTER     caddy:2           ...           wordpress
-COMPONENT  wordpress:7.0.2   ...           wordpress/
-SERVICE    mysql:9.7.1       ...           wordpress/mysql
-```
-
-Deploy and inspect the Vector Map:
-
-```sh
-stack deploy wordpress wordpress.microstacks.local
-stack ps -r wordpress.microstacks.local
-```
-
-```text
-TYPE       IMAGE             NODE          NODEIP      STATUS   UPTIME  VECTOR
-ROUTER     caddy:2           Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local
-COMPONENT  wordpress:7.0.2   Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local/1
-SERVICE    mysql:9.7.1       Microstacks   10.45.0.1   running  ...     wordpress.microstacks.local/mysql/1
-```
-
-Scale the WordPress root component by one vector, then start its second instance:
-
-```sh
-stack scale wordpress.microstacks.local/
-stack snap wordpress.microstacks.local/2
-```
-
-## Multi-node
-
-The installer can set up a single-node Swarm. For a multi-node installation,
-form the cluster with Docker, then record each worker API endpoint on its
-Swarm node:
-
-```sh
-docker node update \
-  --label-add com.microstacks.runtime.docker.endpoint=tcp://10.45.0.2:2375 \
-  worker-1
-```
-
-Stage the Vector Map, then place each vector by node ID, hostname, or node IP:
-
-```sh
-stack deploy --stage wordpress wordpress.microstacks.local
-
-stack snap wordpress.microstacks.local manager-1
-stack snap wordpress.microstacks.local/1 manager-1
-stack snap wordpress.microstacks.local/mysql/1 worker-1
-```
-
-Omitting `NODE` selects the Swarm manager. `-r` applies the placement to every
-staged vector beneath the given map or path. Before starting a vector,
-Microstacks pulls the workload image and prepares the selected node through
-its Docker API.
-
-Remove the Vector Map and the filesystem definition independently:
-
-```sh
-stack kill -r wordpress.microstacks.local
-stack rm -r wordpress
-```
+| Example | Shows |
+| --- | --- |
+| [WordPress and MySQL](examples/wordpress/README.md) | Compose an application with a database and scale WordPress independently. |
+| [WordPress on multiple nodes](examples/multi-node/README.md) | Place application and database vectors on different Swarm nodes. |
+| [Redis replication](examples/redis-replication/README.md) | Run a primary and two replicas behind a Redis Insight UI. |
+| [Redis Cluster](examples/redis-cluster/README.md) | Bootstrap a six-instance Redis Cluster. |
+| [MongoDB replica set](examples/mongodb-replica-set/README.md) | Initialize three MongoDB members with stable instance endpoints. |
+| [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md) | Compose a query router, config servers, and two shards. |
+| [Open WebUI and Ollama](examples/open-webui/README.md) | Connect a web UI to a model server and pull a model at deployment. |
 
 ## Commands
 
