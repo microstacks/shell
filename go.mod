@@ -10,12 +10,9 @@ go 1.26.0
 
 toolchain go1.26.11
 
-// The alpha workspace keeps the public stack module beside this repository.
-replace github.com/microstacks/stack => ../stack
-
 require (
 	github.com/distribution/reference v0.6.0
-	github.com/microstacks/stack v0.1.0-alpha.1
+	github.com/microstacks/stack v0.1.0-alpha.1.0.20261205190253-9da60b8cb7a4
 	github.com/urfave/cli v1.22.16
 )
 

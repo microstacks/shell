@@ -108,9 +108,6 @@ Use `stack COMMAND --help` for command-specific flags.
 
 ## Development
 
-When building from source, check out `microstacks/stack` as a sibling directory
-named `stack`. Shell's `go.mod` resolves it at `../stack`.
-
 ```sh
 go test ./...
 go vet ./...
