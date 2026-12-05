@@ -38,6 +38,15 @@ func TestParseDomain(t *testing.T) {
 	}
 }
 
+func TestParseGitHub(t *testing.T) {
+	for _, repository := range []string{"github.com/user/repo", "https://github.com/user/repo"} {
+		current, err := parse(cli.Args{repository, "demo.microstacks.local"})
+		if err != nil || current.control != repository || current.name != "demo.microstacks.local" {
+			t.Fatalf("deployment = %#v, error = %v", current, err)
+		}
+	}
+}
+
 func TestParseRejectsRuntime(t *testing.T) {
 	for _, target := range []string{"127.2.3.4", "127.2.3.4:1983", "tcp://127.2.3.4:1983", "kubernetes://cluster:6443"} {
 		if _, err := parse(cli.Args{"wordpress", target}); err == nil {

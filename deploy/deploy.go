@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"path/filepath"
 	"strings"
 
 	"github.com/microstacks/shell/discovery"
@@ -22,7 +21,7 @@ import (
 var Cmd = cli.Command{
 	Name:      "deploy",
 	Usage:     "Deploy a Block Stack as a Vector Map",
-	ArgsUsage: "BLOCK-STACK [DOMAIN]",
+	ArgsUsage: "BLOCK-STACK|GITHUB-REPO [DOMAIN]",
 	Flags: []cli.Flag{
 		cli.BoolFlag{Name: "stage", Usage: "Create vectors without snapping them to a node"},
 		cli.StringFlag{Name: "stack", Usage: "Filesystem Block Stack directory"},
@@ -37,26 +36,21 @@ func action(command *cli.Context) error {
 		return err
 	}
 	directory := strings.TrimSpace(command.String("stack"))
+	var names []string
 	if directory == "" {
 		directory = request.control
+	} else {
+		names = []string{request.control}
 	}
-	directory, err = filepath.Abs(directory)
+	source, err := repository.Resolve(directory, names...)
 	if err != nil {
 		return err
 	}
 	if request.name == "" {
-		request.name, err = discovery.Domain(request.control)
+		request.name, err = discovery.Domain(source.Name)
 		if err != nil {
 			return err
 		}
-	}
-	loaded, err := repository.Read(directory, request.control)
-	if err != nil {
-		return err
-	}
-	source, found := loaded[request.control]
-	if !found {
-		return fmt.Errorf("block stack %s not found", request.control)
 	}
 	endpoint := discovery.Local()
 	engine, err := scheduler.Connect(endpoint.URL())

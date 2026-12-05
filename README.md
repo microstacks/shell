@@ -31,7 +31,7 @@ required.
 
 - **macOS:** 14 (Sonoma) or later, on Apple Silicon.
 - **Linux:** Kernel 6.6 or later.
-- **Docker:** Rootful Docker Engine 27 or later on Linux (29.10.1 or later recommended).
+- **Docker:** Docker Engine 27 or later on Linux (29.10.1 or later recommended).
 - **Go:** 1.26 or later (source builds only).
 
 ## Install
@@ -53,17 +53,30 @@ go test ./...
 
 After installing Microstacks, run each example in a fresh working directory.
 
-| Example | Shows |
-| --- | --- |
-| [WordPress and MySQL](examples/wordpress/README.md) | Compose an application with a database and scale WordPress independently. |
-| [WordPress on multiple nodes](examples/multi-node/README.md) | Place application and database vectors on different Swarm nodes. |
-| [Redis replication](examples/redis-replication/README.md) | Run a primary and two replicas behind a Redis Insight UI. |
-| [Redis Cluster](examples/redis-cluster/README.md) | Bootstrap a six-instance Redis Cluster. |
-| [MongoDB replica set](examples/mongodb-replica-set/README.md) | Initialize three MongoDB members with stable instance endpoints. |
-| [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md) | Compose a query router, config servers, and two shards. |
-| [Open WebUI and Ollama](examples/open-webui/README.md) | Connect a web UI to a model server and pull a model at deployment. |
+| Example | GitHub repository | Shows |
+| --- | --- | --- |
+| [WordPress and MySQL](examples/wordpress/README.md) | [wordpress](https://github.com/microstacks/wordpress) | Deploy on one node or [place vectors on multiple nodes](https://github.com/microstacks/wordpress#deploy-on-multiple-nodes). |
+| [Redis replication](examples/redis-replication/README.md) | [redis-rs](https://github.com/microstacks/redis-rs) | Run a primary and two replicas behind a Redis Insight UI. |
+| [Redis Cluster](examples/redis-cluster/README.md) | [redis-cluster-example](https://github.com/microstacks/redis-cluster-example) | Bootstrap a six-instance Redis Cluster. |
+| [MongoDB replica set](examples/mongodb-replica-set/README.md) | [mongo-rs](https://github.com/microstacks/mongo-rs) | Initialize three MongoDB members with stable instance endpoints. |
+| [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md) | [mongo-cluster](https://github.com/microstacks/mongo-cluster) | Compose a query router, config servers, and two shards. |
+| [Open WebUI and Ollama](examples/open-webui/README.md) | [open-webui](https://github.com/microstacks/open-webui) | Connect a web UI to a model server and pull a model at deployment. |
 
 ## Commands
+
+Deploy a Block Stack directly from a public GitHub repository:
+
+```sh
+stack deploy github.com/user/repo
+stack deploy github.com/user/repo demo.microstacks.local
+```
+
+Place `.stack`, the root `.block` if present, and the block directories at the
+repository root. If the stack uses internal links, use its Block Stack name
+as the repository name. Shell uses `repo.microstacks.local` when no domain is
+given. It reads manifests over HTTPS without a Git checkout and records the
+exact commit with the Vector Map. Deploy only repositories you trust: their
+manifests select the images, commands, and mounts.
 
 Block Stack commands operate on the current directory:
 
