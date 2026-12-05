@@ -49,48 +49,119 @@ go build -o build/stack .
 go test ./...
 ```
 
-## Examples
+## WordPress and MySQL
 
-Deploy these examples directly from GitHub. The guides show each Block Stack's
-structure and the `scale` and `snap` steps for deployments that use `--stage`.
+In a fresh working directory, create a Caddy router, mount WordPress at the
+root, and import MySQL as its service dependency:
 
-| Example | GitHub repository | Deploy |
-| --- | --- | --- |
-| [WordPress and MySQL](examples/wordpress/README.md) | [wordpress](https://github.com/microstacks/wordpress) | `stack deploy github.com/microstacks/wordpress` |
-| [Redis replication](examples/redis-replication/README.md) | [redis-rs](https://github.com/microstacks/redis-rs) | `stack deploy --stage github.com/microstacks/redis-rs` |
-| [Redis Cluster](examples/redis-cluster/README.md) | [redis-cluster-example](https://github.com/microstacks/redis-cluster-example) | `stack deploy --stage github.com/microstacks/redis-cluster-example redis-cluster.microstacks.local` |
-| [MongoDB replica set](examples/mongodb-replica-set/README.md) | [mongo-rs](https://github.com/microstacks/mongo-rs) | `stack deploy --stage github.com/microstacks/mongo-rs` |
-| [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md) | [mongo-cluster](https://github.com/microstacks/mongo-cluster) | `stack deploy --stage github.com/microstacks/mongo-cluster` |
-| [Open WebUI and Ollama](examples/open-webui/README.md) | [open-webui](https://github.com/microstacks/open-webui) | `stack deploy github.com/microstacks/open-webui` |
+```sh
+stack map caddy:2 wordpress -- caddy reverse-proxy --from :80 --to 127.0.0.1:80
+stack mount \
+  --env WORDPRESS_DB_HOST=127.0.0.1:3306 \
+  --env WORDPRESS_DB_NAME=wordpress \
+  --env WORDPRESS_DB_USER=wordpress \
+  --env WORDPRESS_DB_PASSWORD=wordpress \
+  wordpress:7.0.2 wordpress/
+stack import \
+  --env MYSQL_DATABASE=wordpress \
+  --env MYSQL_USER=wordpress \
+  --env MYSQL_PASSWORD=wordpress \
+  --env MYSQL_RANDOM_ROOT_PASSWORD=yes \
+  mysql:9.7.1 wordpress/mysql
+```
 
-The same WordPress Block Stack also supports
-[multi-node placement](https://github.com/microstacks/wordpress#deploy-on-multiple-nodes).
+Inspect the Block Stack on disk:
 
-### Scale WordPress
+```sh
+stack ls -r wordpress
+```
 
-After deploying WordPress, add and start a second WordPress vector without
-scaling MySQL:
+```text
+TYPE       IMAGE            HASH  BLOCK
+ROUTER     caddy:2          ...   wordpress
+COMPONENT  wordpress:7.0.2  ...   wordpress/
+SERVICE    mysql:9.7.1      ...   wordpress/mysql
+```
+
+Deploy the Block Stack and inspect its running Vector Map:
+
+```sh
+stack deploy wordpress
+stack ps -r wordpress.microstacks.local
+```
+
+```text
+TYPE       IMAGE            NODE     NODEIP   STATUS   UPTIME  VECTOR
+ROUTER     caddy:2          sandbox  ...      running  ...     wordpress.microstacks.local
+COMPONENT  wordpress:7.0.2  sandbox  ...      running  ...     wordpress.microstacks.local/1
+SERVICE    mysql:9.7.1      sandbox  ...      running  ...     wordpress.microstacks.local/mysql/1
+```
+
+Open [WordPress](http://wordpress.microstacks.local/). To add and start a
+second WordPress vector without scaling MySQL:
 
 ```sh
 stack scale wordpress.microstacks.local/
 stack snap wordpress.microstacks.local/2
 ```
 
+The [WordPress guide](examples/wordpress/README.md) also shows how to deploy
+the same Block Stack directly from GitHub and
+[place WordPress and MySQL on separate Swarm nodes](examples/wordpress/README.md#deploy-on-multiple-nodes).
+
+## More Examples
+
+Deploy these examples directly from GitHub. The linked guides show how each
+Block Stack is structured.
+
+- [AI Chatbot (OpenWebUI + Ollama)](examples/open-webui/README.md)
+
+  ```sh
+  stack deploy github.com/microstacks/chatbot
+  ```
+
+- [Redis replication](examples/redis-replication/README.md)
+
+  ```sh
+  stack deploy --stage github.com/microstacks/redis-rs
+  stack scale redis-rs.microstacks.local/redis
+  stack scale redis-rs.microstacks.local/redis
+  stack snap -r redis-rs.microstacks.local
+  ```
+
+- [Redis Cluster](examples/redis-cluster/README.md)
+
+  ```sh
+  stack deploy --stage github.com/microstacks/redis-cluster-example redis-cluster.microstacks.local
+  stack scale redis-cluster.microstacks.local/redis
+  stack scale redis-cluster.microstacks.local/redis
+  stack scale redis-cluster.microstacks.local/redis
+  stack scale redis-cluster.microstacks.local/redis
+  stack scale redis-cluster.microstacks.local/redis
+  stack snap -r redis-cluster.microstacks.local
+  ```
+
+- [MongoDB replica set](examples/mongodb-replica-set/README.md)
+
+  ```sh
+  stack deploy --stage github.com/microstacks/mongo-rs
+  stack scale mongo-rs.microstacks.local/mongo
+  stack scale mongo-rs.microstacks.local/mongo
+  stack snap -r mongo-rs.microstacks.local
+  ```
+
+- [MongoDB sharded cluster](examples/mongodb-sharded-cluster/README.md)
+
+  ```sh
+  stack deploy --stage github.com/microstacks/mongo-cluster
+  stack scale mongo-cluster.microstacks.local/query/config
+  stack scale mongo-cluster.microstacks.local/query/config
+  stack scale mongo-cluster.microstacks.local/query/shard0
+  stack scale mongo-cluster.microstacks.local/query/shard1
+  stack snap -r mongo-cluster.microstacks.local
+  ```
+
 ## Commands
-
-Deploy a Block Stack directly from a public GitHub repository:
-
-```sh
-stack deploy github.com/user/repo
-stack deploy github.com/user/repo demo.microstacks.local
-```
-
-Place `.stack`, the root `.block` if present, and the block directories at the
-repository root. If the stack uses internal links, use its Block Stack name
-as the repository name. Shell uses `repo.microstacks.local` when no domain is
-given. It reads manifests over HTTPS without a Git checkout and records the
-exact commit with the Vector Map. Deploy only repositories you trust: their
-manifests select the images, commands, and mounts.
 
 Block Stack commands operate on the current directory:
 

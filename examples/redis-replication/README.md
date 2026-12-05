@@ -7,6 +7,8 @@ Change License: MPL-2.0 (see ../../LICENSE). -->
 
 Requires [Microstacks alpha.2](https://github.com/microstacks/shell/releases/tag/v0.1.0-alpha.2) or later.
 
+Source: [microstacks/redis-rs](https://github.com/microstacks/redis-rs).
+
 ## Structure
 
 Router: Caddy.
@@ -20,9 +22,9 @@ Router: Caddy.
 ## Deploy
 
 ```sh
-stack deploy --stage github.com/microstacks/redis-rs && \
-stack scale redis-rs.microstacks.local/redis && \
-stack scale redis-rs.microstacks.local/redis && \
+stack deploy --stage github.com/microstacks/redis-rs
+stack scale redis-rs.microstacks.local/redis
+stack scale redis-rs.microstacks.local/redis
 stack snap -r redis-rs.microstacks.local
 ```
 

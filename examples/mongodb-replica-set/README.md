@@ -7,6 +7,8 @@ Change License: MPL-2.0 (see ../../LICENSE). -->
 
 Requires [Microstacks alpha.2](https://github.com/microstacks/shell/releases/tag/v0.1.0-alpha.2) or later.
 
+Source: [microstacks/mongo-rs](https://github.com/microstacks/mongo-rs).
+
 ## Structure
 
 Router: Caddy.
@@ -22,9 +24,9 @@ Router: Caddy.
 ## Deploy
 
 ```sh
-stack deploy --stage github.com/microstacks/mongo-rs && \
-stack scale mongo-rs.microstacks.local/mongo && \
-stack scale mongo-rs.microstacks.local/mongo && \
+stack deploy --stage github.com/microstacks/mongo-rs
+stack scale mongo-rs.microstacks.local/mongo
+stack scale mongo-rs.microstacks.local/mongo
 stack snap -r mongo-rs.microstacks.local
 ```
 

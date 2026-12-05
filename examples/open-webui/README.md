@@ -3,9 +3,11 @@ SPDX-License-Identifier: BUSL-1.1
 Change Date: Four years after first public distribution of this version under BUSL-1.1.
 Change License: MPL-2.0 (see ../../LICENSE). -->
 
-# Open WebUI and Ollama
+# AI Chatbot (OpenWebUI + Ollama)
 
 Requires [Microstacks alpha.2](https://github.com/microstacks/shell/releases/tag/v0.1.0-alpha.2) or later.
+
+Source: [microstacks/chatbot](https://github.com/microstacks/chatbot).
 
 ## Structure
 
@@ -21,7 +23,7 @@ Router: Traefik.
 ## Deploy
 
 ```sh
-stack deploy github.com/microstacks/open-webui
+stack deploy github.com/microstacks/chatbot
 ```
 
-Open [Open WebUI](http://open-webui.microstacks.local/) after Ollama finishes downloading `qwen2.5:0.5b`.
+Open [Open WebUI](http://chatbot.microstacks.local/) after Ollama finishes downloading `qwen2.5:0.5b`.

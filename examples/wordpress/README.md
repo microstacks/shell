@@ -7,6 +7,8 @@ Change License: MPL-2.0 (see ../../LICENSE). -->
 
 Requires [Microstacks alpha.2](https://github.com/microstacks/shell/releases/tag/v0.1.0-alpha.2) or later.
 
+Source: [microstacks/wordpress](https://github.com/microstacks/wordpress).
+
 ## Structure
 
 Router: Caddy.
@@ -40,10 +42,10 @@ replace `worker-1` and the sample API endpoint with your worker's details.
 
 ```sh
 docker node update \
-  --label-add com.microstacks.runtime.docker.endpoint=tcp://10.45.0.2:2375 worker-1 && \
-stack deploy --stage github.com/microstacks/wordpress wordpress-multi.microstacks.local && \
-stack snap wordpress-multi.microstacks.local && \
-stack snap wordpress-multi.microstacks.local/mysql/1 worker-1 && \
+  --label-add com.microstacks.runtime.docker.endpoint=tcp://10.45.0.2:2375 worker-1
+stack deploy --stage github.com/microstacks/wordpress wordpress-multi.microstacks.local
+stack snap wordpress-multi.microstacks.local
+stack snap wordpress-multi.microstacks.local/mysql/1 worker-1
 stack snap wordpress-multi.microstacks.local/1
 ```
 
