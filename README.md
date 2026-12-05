@@ -116,6 +116,9 @@ Block Stack is structured.
 
 - [AI Chatbot (OpenWebUI + Ollama)](examples/open-webui/README.md)
 
+  Recommended: Linux with 4 CPU cores, 8 GB of RAM, and 20 GB of free disk
+  space. No GPU is required for the default model.
+
   ```sh
   stack deploy github.com/microstacks/chatbot
   ```
