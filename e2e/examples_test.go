@@ -96,6 +96,32 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 		return output, nil
 	})
 	eventually(t, cluster.manager, ollama, "qwen2.5", 5*time.Minute, "ollama", "list")
+	t.Run("GeneratesResponse", func(t *testing.T) {
+		webui := container(t, cluster.manager, current.domain, "/", "component", 1)
+		output, err := command(100*time.Second, "docker", "-H", cluster.manager, "exec", webui, "python", "-c", `
+import json
+import urllib.request
+
+request = urllib.request.Request(
+    "http://127.0.0.1:11434/api/generate",
+    data=json.dumps({
+        "model": "qwen2.5:0.5b",
+        "prompt": "Say hello.",
+        "stream": False,
+        "options": {"num_ctx": 512, "num_predict": 16},
+    }).encode(),
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(request, timeout=90) as response:
+    result = json.load(response)
+if not result.get("done") or not result.get("response", "").strip():
+    raise RuntimeError(f"Ollama did not generate text: {result}")
+print(result["response"])
+`)
+		if err != nil {
+			t.Fatalf("Ollama did not generate text through the virtual endpoint: %v\n%s", err, output)
+		}
+	})
 }
 
 func redisReplicaSet(t *testing.T, binary string, environment []string, cluster testbed) {
