@@ -50,7 +50,7 @@ func TestOpenWebUIExample(t *testing.T) {
 	binary := build(t)
 	image := bootstrap(t)
 	cluster := provision(t, image)
-	prefetch(t, cluster, "traefik:v3.4", "ghcr.io/open-webui/open-webui:v0.6.25", "ollama/ollama:0.32.5")
+	prefetch(t, cluster, "caddy:2", "ghcr.io/open-webui/open-webui:v0.6.25", "ollama/ollama:0.32.5")
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
@@ -64,11 +64,8 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 	defer current.cleanup()
 
 	current.run.expect(t, time.Minute,
-		"map",
-		"--arguments=--providers.docker=true",
-		"--label", "traefik.http.routers.default.rule=PathPrefix(`/`)",
-		"--label", "traefik.http.services.default.loadbalancer.server.url=http://127.0.0.1:80",
-		"traefik:v3.4", current.control)
+		"map", "caddy:2", current.control,
+		"--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	current.run.expect(t, 5*time.Minute,
 		"mount",
 		"--env", "OLLAMA_BASE_URL=http://127.0.0.1:11434",
@@ -88,12 +85,13 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 	current.run.expect(t, 15*time.Minute, "snap", "-r", current.domain)
 	waitRunning(t, current.run, current.domain, 3)
 
-	router := container(t, cluster.manager, current.domain, current.domain, "gateway", 1)
 	ollama := container(t, cluster.manager, current.domain, "/ollama", "service", 1)
+	address := advertised(t, cluster.managerName, current.domain)
 	wait(t, 3*time.Minute, func() (string, error) {
-		output, err := command(30*time.Second, "docker", "-H", cluster.manager, "exec", router, "sh", "-c", probe("/"))
+		output, err := command(10*time.Second, "docker", "exec", cluster.managerName,
+			"wget", "-qO-", "-T", "3", "--header", "Host: "+current.domain, "http://"+address+"/")
 		if err != nil || !strings.Contains(output, "Open WebUI") {
-			return output, fmt.Errorf("Open WebUI is not available through its router: %v", err)
+			return output, fmt.Errorf("Open WebUI is not available through ingress: %v", err)
 		}
 		return output, nil
 	})
