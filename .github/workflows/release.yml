@@ -18,11 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: microstacks/stack
-          path: stack
-          ref: ${{ github.ref_name }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
@@ -46,7 +41,6 @@ jobs:
             install.sh > artifacts/install.sh
           sh -n artifacts/install.sh
           (cd artifacts && sha256sum install.sh > install.sh.sha256)
-          go mod edit -replace github.com/microstacks/stack=./stack
           go test ./...
           for os in linux darwin; do
             for arch in amd64 arm64; do

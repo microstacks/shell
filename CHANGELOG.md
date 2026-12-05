@@ -5,6 +5,11 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## v0.1.0-alpha.3
+
+`stack deploy` can bind a router to a specific host IP address. Deployments
+using a `.local` name continue to use a virtual loopback address.
+
 ## v0.1.0-alpha.2
 
 Added support for loading Block Stacks from public GitHub repositories over HTTPS.
