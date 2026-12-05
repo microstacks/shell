@@ -58,6 +58,40 @@ func ingress(t *testing.T, binary string, environment []string, cluster testbed)
 	t.Run("DirectTransportRouterWithRoot", func(t *testing.T) {
 		direct(t, binary, environment, cluster, true)
 	})
+	t.Run("SpecificHostIP", func(t *testing.T) {
+		directIP(t, binary, environment, cluster)
+	})
+}
+
+func directIP(t *testing.T, binary string, environment []string, cluster testbed) {
+	t.Helper()
+	current := example(t, binary, environment, "direct-ip")
+	current.domain = current.control + ".microstacks.local"
+	defer current.cleanup()
+	address := strings.TrimSpace(dock(t, time.Minute, "inspect", "-f",
+		"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cluster.managerName))
+	if net.ParseIP(address) == nil {
+		t.Fatalf("manager has no usable IP address: %q", address)
+	}
+	run := current.run
+	run.expect(t, time.Minute, "map", "redis:alpine", current.control)
+	run.expect(t, 5*time.Minute, "deploy", current.control, address)
+	waitRunning(t, run, current.domain, 1)
+
+	probe := func(ip string) (string, error) {
+		return command(10*time.Second, "docker", "exec", cluster.managerName, "sh", "-c",
+			`printf 'PING\r\n' | nc -w 3 "$1" 6379`, "redis-probe", ip)
+	}
+	wait(t, time.Minute, func() (string, error) {
+		output, err := probe(address)
+		if err != nil || !strings.Contains(output, "+PONG") {
+			return output, fmt.Errorf("router did not reply on %s: %v", address, err)
+		}
+		return output, nil
+	})
+	if output, err := probe("127.0.0.1"); err == nil {
+		t.Fatalf("router also accepted a connection on 127.0.0.1: %s", output)
+	}
 }
 
 func direct(t *testing.T, binary string, environment []string, cluster testbed, mounted bool) {

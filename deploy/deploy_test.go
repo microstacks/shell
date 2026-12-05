@@ -23,17 +23,17 @@ func TestParseAllowsDefaultDomain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.control != "wordpress" || current.name != "" {
+	if current.control != "wordpress" || current.name != "" || current.address != "" {
 		t.Fatalf("deployment = %#v", current)
 	}
 }
 
 func TestParseDomain(t *testing.T) {
-	current, err := parse(cli.Args{"wordpress", "wp.home.local"})
+	current, err := parse(cli.Args{"wordpress", "WP.Home.LOCAL."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.control != "wordpress" || current.name != "wp.home.local" {
+	if current.control != "wordpress" || current.name != "wp.home.local" || current.address != "" {
 		t.Fatalf("deployment = %#v", current)
 	}
 }
@@ -47,10 +47,27 @@ func TestParseGitHub(t *testing.T) {
 	}
 }
 
-func TestParseRejectsRuntime(t *testing.T) {
-	for _, target := range []string{"127.2.3.4", "127.2.3.4:1983", "tcp://127.2.3.4:1983", "kubernetes://cluster:6443"} {
+func TestParseIPAddress(t *testing.T) {
+	for input, expected := range map[string]string{
+		"192.168.1.50": "192.168.1.50",
+		"127.2.3.4":    "127.2.3.4",
+		"[fd00::2]":    "fd00::2",
+		"::1":          "::1",
+	} {
+		current, err := parse(cli.Args{"github.com/user/repo", input})
+		if err != nil || current.control != "github.com/user/repo" || current.name != "" || current.address != expected {
+			t.Errorf("parse(%q) = %+v, %v; want address %s and a default name", input, current, err, expected)
+		}
+	}
+}
+
+func TestParseRejectsUnsupportedTargets(t *testing.T) {
+	for _, target := range []string{
+		"example.com", "localhost", "0.0.0.0", "::", "224.0.0.1", "255.255.255.255",
+		"127.2.3.4:1983", "tcp://127.2.3.4:1983", "kubernetes://cluster:6443",
+	} {
 		if _, err := parse(cli.Args{"wordpress", target}); err == nil {
-			t.Fatalf("parse accepted runtime %q as a domain", target)
+			t.Errorf("parse accepted unsupported target %q", target)
 		}
 	}
 }

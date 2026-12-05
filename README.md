@@ -192,6 +192,10 @@ Vector Map commands operate on the configured local Docker runtime:
 | `kill` | Remove a vector or Vector Map |
 | `logs` | Read vector logs |
 
+With `stack deploy STACK [TARGET]`, a `.local` name uses a virtual loopback
+address. To listen on a specific host IP, use `stack deploy STACK 192.168.1.50`.
+An IP target keeps the default Vector Map name, `STACK.microstacks.local`.
+
 Use `stack COMMAND --help` for command-specific flags.
 
 ## Development

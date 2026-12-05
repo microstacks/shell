@@ -21,7 +21,7 @@ import (
 var Cmd = cli.Command{
 	Name:      "deploy",
 	Usage:     "Deploy a Block Stack as a Vector Map",
-	ArgsUsage: "BLOCK-STACK|GITHUB-REPO [DOMAIN]",
+	ArgsUsage: "BLOCK-STACK|GITHUB-REPO [LOCAL-DOMAIN|IP]",
 	Flags: []cli.Flag{
 		cli.BoolFlag{Name: "stage", Usage: "Create vectors without snapping them to a node"},
 		cli.StringFlag{Name: "stack", Usage: "Filesystem Block Stack directory"},
@@ -52,6 +52,10 @@ func action(command *cli.Context) error {
 			return err
 		}
 	}
+	address, domain := request.address, ""
+	if address == "" {
+		address, domain = "0.0.0.0", request.name
+	}
 	endpoint := discovery.Local()
 	engine, err := scheduler.Connect(endpoint.URL())
 	if err != nil {
@@ -61,8 +65,8 @@ func action(command *cli.Context) error {
 	vectorMap, err := engine.Stage(
 		source,
 		scheduler.Name(request.name),
-		scheduler.Address("0.0.0.0"),
-		scheduler.Domain(request.name),
+		scheduler.Address(address),
+		scheduler.Domain(domain),
 		scheduler.Endpoint(endpoint.URL()),
 	)
 	if err != nil {
@@ -80,6 +84,7 @@ func action(command *cli.Context) error {
 type deployment struct {
 	control string
 	name    string
+	address string
 }
 
 func parse(args cli.Args) (deployment, error) {
@@ -93,13 +98,24 @@ func parse(args cli.Args) (deployment, error) {
 	if len(args) == 1 {
 		return current, nil
 	}
-	target := strings.TrimSuffix(strings.TrimSpace(args.Get(1)), ".")
-	if net.ParseIP(strings.Trim(target, "[]")) != nil {
-		return deployment{}, fmt.Errorf("invalid deployment domain %q", target)
+	target := strings.TrimSpace(args.Get(1))
+	host := target
+	if strings.HasPrefix(target, "[") && strings.HasSuffix(target, "]") {
+		host = target[1 : len(target)-1]
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !ip.IsGlobalUnicast() && !ip.IsLoopback() && !(ip.To4() != nil && ip.IsLinkLocalUnicast()) {
+			return deployment{}, fmt.Errorf("invalid deployment IP %q: expected a specific unicast address", target)
+		}
+		current.address = ip.String()
+		return current, nil
 	}
 	name, err := discovery.Name(target)
 	if err != nil {
 		return deployment{}, err
+	}
+	if !strings.HasSuffix(name, ".local") {
+		return deployment{}, fmt.Errorf("invalid deployment domain %q: expected a .local domain or a specific IP address", target)
 	}
 	current.name = name
 	return current, nil

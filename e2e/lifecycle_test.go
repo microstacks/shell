@@ -121,7 +121,7 @@ func inventory(t *testing.T, binary string, environment []string, cluster testbe
 	run.reject(t, time.Minute, "scale", domain+"/")
 	run.expect(t, time.Minute, "map", "caddy:2", current.control)
 	run.expect(t, time.Minute, "mount", "alpine:3.22", current.control+"/", "--", "sh", "-c", "echo inventory-component; sleep infinity")
-	run.reject(t, time.Minute, "deploy", current.control, "127.0.0.1")
+	run.reject(t, time.Minute, "deploy", current.control, "0.0.0.0")
 	contains(t, run.expect(t, 5*time.Minute, "deploy", current.control), "docker://"+domain)
 	waitRunning(t, run, domain, 2)
 	run.reject(t, time.Minute, "deploy", "--stage", current.control, domain)
