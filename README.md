@@ -15,6 +15,9 @@ on where individual services run. Deploying a Block Stack creates a **Vector
 Map**, the running deployment whose vectors establish connectivity between
 blocks.
 
+For the architecture and Go API, see the
+[Microstacks Stack repository](https://github.com/microstacks/stack).
+
 This alpha release supports single-node and multi-node Docker Swarms on trusted
 networks. It is intended for evaluation and development.
 
