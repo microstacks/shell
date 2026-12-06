@@ -7,9 +7,9 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 ## Alpha
 
-Deploy to all IPv4 interfaces with `stack deploy STACK 0.0.0.0`, or select a
-specific host IP. Deployments using a `.local` name continue to use a virtual
-loopback address.
+On Linux, deploy to all IPv4 interfaces with `stack deploy STACK 0.0.0.0`, or
+select a specific host IP. Deployments using a `.local` name continue to use
+a virtual loopback address.
 
 Restore dependency tunnels when a forwarded listener closes so the provider
 can reconnect instead of leaving an unreachable virtual endpoint.
