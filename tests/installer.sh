@@ -64,7 +64,7 @@ case "${0##*/}" in
 				printf 'blob\n' >> "$work/registry"
 				test "${fixture_download_error:-no}" = no
 				cp "$work/assets/microstacks-runtime-darwin-arm64.tar.gz" "$destination" ;;
-		https://fixture.example/releases/v0.1.0-alpha.1/*)
+			"https://fixture.example/releases/${fixture_release:-alpha}/"*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
@@ -144,6 +144,7 @@ run() (
 	unset MICROSTACKS_VERSION
 	sed "s/pinned=sha256:[a-f0-9]*/pinned=sha256:$(cat "$work/pinned")/" "$work/install.sh" > "$work/fixture-install.sh"
 	PATH="$work/bin:$PATH" \
+		MICROSTACKS_VERSION=${fixture_release:-} \
 		MICROSTACKS_PREFIX="$work/prefix" \
 		MICROSTACKS_RELEASE_DIR=${fixture_assets:-} \
 		MICROSTACKS_RELEASE_BASE=https://fixture.example/releases \
@@ -153,6 +154,10 @@ run() (
 (run Linux yes --cli-only)
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test ! -e "$work/resolver/microstacks.local"
+
+: > "$work/events"
+(fixture_release=v0.1.0-alpha.1 run Linux yes --cli-only)
+test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 
 : > "$work/events"
 (fixture_assets="$work/assets" run Linux yes --cli-only)

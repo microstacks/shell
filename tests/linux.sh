@@ -10,7 +10,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 assets=${MICROSTACKS_RELEASE_DIR:?set MICROSTACKS_RELEASE_DIR to the Linux binaries and checksums}
 assets=$(CDPATH= cd -- "$assets" && pwd -P)
 platform=${MICROSTACKS_TEST_PLATFORM:-$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')}
-image=${MICROSTACKS_OVERLAY_IMAGE:-microstacks/overlay:0.1.0-alpha.4}
+image=${MICROSTACKS_OVERLAY_IMAGE:-microstacks/overlay:alpha}
 if [ "$#" -eq 0 ]; then
 	set -- ubuntu debian fedora rocky opensuse arch alpine
 fi

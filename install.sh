@@ -7,7 +7,7 @@
 
 set -eu
 
-version=${MICROSTACKS_VERSION:-v0.1.0-alpha.1}
+version=${MICROSTACKS_VERSION:-alpha}
 prefix=${MICROSTACKS_PREFIX:-/usr/local}
 repository=${MICROSTACKS_RELEASE_BASE:-https://github.com/microstacks/shell/releases/download}
 assets=${MICROSTACKS_RELEASE_DIR:-}
@@ -53,8 +53,8 @@ else
 	esac
 fi
 case "$version" in
-	v[0-9]*) ;;
-	*) fail "MICROSTACKS_VERSION must be an exact release tag, such as v0.1.0-alpha.1" ;;
+	alpha|v[0-9]*) ;;
+	*) fail "MICROSTACKS_VERSION must be alpha or an exact version tag" ;;
 esac
 case "$prefix/" in
 	*/../*|*/./*) fail "MICROSTACKS_PREFIX must not contain . or .." ;;

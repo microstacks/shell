@@ -21,7 +21,7 @@ import (
 var Cmd = cli.Command{
 	Name:      "deploy",
 	Usage:     "Deploy a Block Stack as a Vector Map",
-	ArgsUsage: "BLOCK-STACK|GITHUB-REPO [LOCAL-DOMAIN|IP]",
+	ArgsUsage: "BLOCK-STACK|GITHUB-REPO [LOCAL-DOMAIN|IP|0.0.0.0]",
 	Flags: []cli.Flag{
 		cli.BoolFlag{Name: "stage", Usage: "Create vectors without snapping them to a node"},
 		cli.StringFlag{Name: "stack", Usage: "Filesystem Block Stack directory"},
@@ -54,7 +54,7 @@ func action(command *cli.Context) error {
 	}
 	address, domain := request.address, ""
 	if address == "" {
-		address, domain = "0.0.0.0", request.name
+		domain = request.name
 	}
 	endpoint := discovery.Local()
 	engine, err := scheduler.Connect(endpoint.URL())
@@ -104,8 +104,8 @@ func parse(args cli.Args) (deployment, error) {
 		host = target[1 : len(target)-1]
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if !ip.IsGlobalUnicast() && !ip.IsLoopback() && !(ip.To4() != nil && ip.IsLinkLocalUnicast()) {
-			return deployment{}, fmt.Errorf("invalid deployment IP %q: expected a specific unicast address", target)
+		if !ip.Equal(net.IPv4zero) && !ip.IsGlobalUnicast() && !ip.IsLoopback() && !(ip.To4() != nil && ip.IsLinkLocalUnicast()) {
+			return deployment{}, fmt.Errorf("invalid deployment IP %q: expected a unicast address or 0.0.0.0", target)
 		}
 		current.address = ip.String()
 		return current, nil
@@ -115,7 +115,7 @@ func parse(args cli.Args) (deployment, error) {
 		return deployment{}, err
 	}
 	if !strings.HasSuffix(name, ".local") {
-		return deployment{}, fmt.Errorf("invalid deployment domain %q: expected a .local domain or a specific IP address", target)
+		return deployment{}, fmt.Errorf("invalid deployment domain %q: expected a .local domain, a unicast IP, or 0.0.0.0", target)
 	}
 	current.name = name
 	return current, nil

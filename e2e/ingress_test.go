@@ -59,11 +59,14 @@ func ingress(t *testing.T, binary string, environment []string, cluster testbed)
 		direct(t, binary, environment, cluster, true)
 	})
 	t.Run("SpecificHostIP", func(t *testing.T) {
-		directIP(t, binary, environment, cluster)
+		directIP(t, binary, environment, cluster, false)
+	})
+	t.Run("AllIPv4Interfaces", func(t *testing.T) {
+		directIP(t, binary, environment, cluster, true)
 	})
 }
 
-func directIP(t *testing.T, binary string, environment []string, cluster testbed) {
+func directIP(t *testing.T, binary string, environment []string, cluster testbed, wildcard bool) {
 	t.Helper()
 	current := example(t, binary, environment, "direct-ip")
 	current.domain = current.control + ".microstacks.local"
@@ -74,21 +77,32 @@ func directIP(t *testing.T, binary string, environment []string, cluster testbed
 		t.Fatalf("manager has no usable IP address: %q", address)
 	}
 	run := current.run
+	target := address
+	if wildcard {
+		target = "0.0.0.0"
+	}
 	run.expect(t, time.Minute, "map", "redis:alpine", current.control)
-	run.expect(t, 5*time.Minute, "deploy", current.control, address)
+	run.expect(t, 5*time.Minute, "deploy", current.control, target)
 	waitRunning(t, run, current.domain, 1)
 
 	probe := func(ip string) (string, error) {
 		return command(10*time.Second, "docker", "exec", cluster.managerName, "sh", "-c",
 			`printf 'PING\r\n' | nc -w 3 "$1" 6379`, "redis-probe", ip)
 	}
-	wait(t, time.Minute, func() (string, error) {
-		output, err := probe(address)
-		if err != nil || !strings.Contains(output, "+PONG") {
-			return output, fmt.Errorf("router did not reply on %s: %v", address, err)
-		}
-		return output, nil
-	})
+	expect := func(ip string) {
+		wait(t, time.Minute, func() (string, error) {
+			output, err := probe(ip)
+			if err != nil || !strings.Contains(output, "+PONG") {
+				return output, fmt.Errorf("router did not reply on %s: %v", ip, err)
+			}
+			return output, nil
+		})
+	}
+	expect(address)
+	if wildcard {
+		expect("127.0.0.1")
+		return
+	}
 	if output, err := probe("127.0.0.1"); err == nil {
 		t.Fatalf("router also accepted a connection on 127.0.0.1: %s", output)
 	}

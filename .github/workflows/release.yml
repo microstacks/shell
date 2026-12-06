@@ -8,10 +8,13 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: [alpha]
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-alpha
 
 jobs:
   binaries:
@@ -23,38 +26,35 @@ jobs:
           go-version: '1.26.11'
           cache: true
       - name: Build
-        env:
-          VERSION: ${{ github.ref_name }}
         run: |
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
-            echo "Invalid release version: $VERSION" >&2
-            exit 1
-          fi
-          awk -v heading="## $VERSION" '
+          awk -v heading="## Alpha" '
             $0 == heading { found=1; next }
             found && /^## / { exit }
             found { print }
             END { if (!found) exit 1 }
           ' CHANGELOG.md > release-notes.md
+          printf '\nShell build: `%s`\n' "$GITHUB_SHA" >> release-notes.md
           mkdir -p artifacts
-          sed "s/^version=\${MICROSTACKS_VERSION:-[^}]*}/version=\${MICROSTACKS_VERSION:-$VERSION}/" \
-            install.sh > artifacts/install.sh
+          cp install.sh artifacts/install.sh
           sh -n artifacts/install.sh
           (cd artifacts && sha256sum install.sh > install.sh.sha256)
           go test ./...
+          sh tests/installer.sh
+          revision=${GITHUB_SHA:0:12}
           for os in linux darwin; do
             for arch in amd64 arm64; do
               name=stack-${os}-${arch}
               GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
-                -ldflags "-s -w -X github.com/microstacks/shell/version.Version=${VERSION#v}" \
+                -ldflags "-s -w -X github.com/microstacks/shell/version.Build=+$revision" \
                 -o "artifacts/$name" .
               (cd artifacts && sha256sum "$name" > "$name.sha256")
             done
           done
       - uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          name: Alpha
           prerelease: true
+          fail_on_unmatched_files: true
           body_path: release-notes.md
           files: |
             artifacts/*

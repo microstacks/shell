@@ -49,6 +49,7 @@ func TestParseGitHub(t *testing.T) {
 
 func TestParseIPAddress(t *testing.T) {
 	for input, expected := range map[string]string{
+		"0.0.0.0":      "0.0.0.0",
 		"192.168.1.50": "192.168.1.50",
 		"127.2.3.4":    "127.2.3.4",
 		"[fd00::2]":    "fd00::2",
@@ -63,7 +64,7 @@ func TestParseIPAddress(t *testing.T) {
 
 func TestParseRejectsUnsupportedTargets(t *testing.T) {
 	for _, target := range []string{
-		"example.com", "localhost", "0.0.0.0", "::", "224.0.0.1", "255.255.255.255",
+		"example.com", "localhost", "::", "224.0.0.1", "255.255.255.255",
 		"127.2.3.4:1983", "tcp://127.2.3.4:1983", "kubernetes://cluster:6443",
 	} {
 		if _, err := parse(cli.Args{"wordpress", target}); err == nil {

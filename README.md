@@ -194,6 +194,8 @@ Vector Map commands operate on the configured local Docker runtime:
 
 With `stack deploy STACK [TARGET]`, a `.local` name uses a virtual loopback
 address. To listen on a specific host IP, use `stack deploy STACK 192.168.1.50`.
+Use `stack deploy STACK 0.0.0.0` to listen on all IPv4 interfaces. This exposes
+the router ports wherever the host firewall allows connections.
 An IP target keeps the default Vector Map name, `STACK.microstacks.local`.
 
 Use `stack COMMAND --help` for command-specific flags.

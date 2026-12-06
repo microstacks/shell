@@ -5,22 +5,20 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
-## v0.1.0-alpha.4
+## Alpha
+
+Deploy to all IPv4 interfaces with `stack deploy STACK 0.0.0.0`, or select a
+specific host IP. Deployments using a `.local` name continue to use a virtual
+loopback address.
+
+Restore dependency tunnels when a forwarded listener closes so the provider
+can reconnect instead of leaving an unreachable virtual endpoint.
 
 Fixed Ollama generation in the chatbot example. The default Overlay now
 preserves the model runner's private loopback socket while rewriting binds
 only for declared vector endpoints.
 
-## v0.1.0-alpha.3
-
-`stack deploy` can bind a router to a specific host IP address. Deployments
-using a `.local` name continue to use a virtual loopback address.
-
-## v0.1.0-alpha.2
-
 Added support for loading Block Stacks from public GitHub repositories over HTTPS.
-
-## v0.1.0-alpha.1
 
 Define your stack once and deploy it anywhere. This is the first public release
 of Microstacks.
@@ -59,13 +57,3 @@ This alpha supports single-node and multi-node Docker Swarm deployments.
   requiring Docker. Start the VM and wait for the Swarm manager and local DNS.
 - Use `--cli-only` to update the executable without restarting the runtime
   or changing DNS.
-
-### Verification
-
-- Pass 461 Docker end-to-end checks: 388 single-node, 32 multi-node, and 41
-  application checks. The model-backed Open WebUI example was not run.
-- Pass all 12 checks after a clean Apple Silicon macOS install with Docker
-  Desktop quit, including deployment and HTTP via the installed
-  `microstacks.local` resolver. Intel macOS was not tested.
-- Pass eight Docker-in-Docker installer cases across seven distributions,
-  including a clean Ubuntu install from Docker's signed package repository.
