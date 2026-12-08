@@ -77,6 +77,7 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 		"ollama/ollama:0.32.5", current.control+"/ollama")
 	current.run.expect(t, 3*time.Minute,
 		"import", "--no-restart", "--mask", "11434/tcp", "--require", "127.0.0.1:11434",
+		"--env", "OLLAMA_HOST=http://127.0.0.1:11434",
 		"ollama/ollama:0.32.5", current.control+"/qwen2.5-0.5b",
 		"--", "ollama", "pull", "qwen2.5:0.5b")
 	current.run.expect(t, time.Minute,
@@ -85,7 +86,7 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 	current.run.expect(t, 15*time.Minute, "snap", "-r", current.domain)
 	waitRunning(t, current.run, current.domain, 3)
 
-	ollama := container(t, cluster.manager, current.domain, "/ollama", "service", 1)
+	webui := container(t, cluster.manager, current.domain, "/", "component", 1)
 	address := advertised(t, cluster.managerName, current.domain)
 	wait(t, 3*time.Minute, func() (string, error) {
 		output, err := command(10*time.Second, "docker", "exec", cluster.managerName,
@@ -95,9 +96,9 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 		}
 		return output, nil
 	})
-	eventually(t, cluster.manager, ollama, "qwen2.5", 5*time.Minute, "ollama", "list")
+	eventually(t, cluster.manager, webui, "qwen2.5:0.5b", 5*time.Minute,
+		"python", "-c", `from urllib.request import urlopen; print(urlopen("http://127.0.0.1:11434/api/tags", timeout=5).read().decode())`)
 	t.Run("GeneratesResponse", func(t *testing.T) {
-		webui := container(t, cluster.manager, current.domain, "/", "component", 1)
 		output, err := command(100*time.Second, "docker", "-H", cluster.manager, "exec", webui, "python", "-c", `
 import json
 import urllib.request

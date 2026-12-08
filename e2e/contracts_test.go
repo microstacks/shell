@@ -160,7 +160,7 @@ func deployment(t *testing.T, binary string, environment []string, cluster testb
 		network = networks[0]
 		steps.output = dock(t, time.Minute, "-H", cluster.manager, "network", "inspect", network, "--format", "{{json .Labels}}")
 	})
-	steps.includes("Domain Vector Map requests an edge address", `"com.microstacks.vector.address":"0.0.0.0"`)
+	steps.excludes("Domain Vector Map leaves its IP for the edge to assign", `"com.microstacks.vector.address"`)
 	steps.includes("Domain Vector Map records its DNS name", `"com.microstacks.vector.dns":"`+domain+`"`)
 	steps.step("Application deployment does not deploy dependency", func(t *testing.T) {
 		services := dock(t, time.Minute, "-H", cluster.manager, "service", "ls", "-q", "--filter", "label=com.microstacks.vector.control=provider")

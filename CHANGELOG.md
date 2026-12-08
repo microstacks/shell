@@ -5,6 +5,12 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.2.0-alpha
+
+Vectors can start and connect to their private dependencies while the router
+is still staged. Dependency discovery runs on each node and does not require
+the router to be running. Public ingress and workload addresses are unchanged.
+
 ## Alpha
 
 On Linux, deploy to all IPv4 interfaces with `stack deploy STACK 0.0.0.0`, or

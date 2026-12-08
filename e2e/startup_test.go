@@ -88,6 +88,12 @@ func startup(t *testing.T, binary string, environment []string, cluster testbed)
 		wait(t, time.Minute, func() (string, error) {
 			return command(10*time.Second, "docker", "-H", cluster.manager, "exec", root, "test", "-e", "/tmp/workload-started")
 		})
+		router := dock(t, time.Minute, "-H", cluster.manager, "service", "ls",
+			"--filter", "label=com.microstacks.vector.map="+domain,
+			"--filter", "label=com.microstacks.block.type=gateway", "--format", "{{.Replicas}}")
+		if strings.TrimSpace(router) != "0/0" {
+			t.Fatalf("the router should still be staged after dependency readiness, got %q", router)
+		}
 	})
 
 	t.Run("OneShot", func(t *testing.T) {

@@ -8,13 +8,13 @@ name: Release
 
 on:
   push:
-    tags: [alpha]
+    tags: [alpha, 'v*-alpha', 'v*-alpha.*']
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-alpha
+  group: release-${{ github.ref_name }}
 
 jobs:
   binaries:
@@ -27,15 +27,23 @@ jobs:
           cache: true
       - name: Build
         run: |
-          awk -v heading="## Alpha" '
+          mkdir -p artifacts
+          if [ "$GITHUB_REF_NAME" = alpha ]; then
+            heading="## Alpha"
+            cp install.sh artifacts/install.sh
+          else
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+            heading="## ${GITHUB_REF_NAME#v}"
+            sed "s/^version=.*/version=\${MICROSTACKS_VERSION:-$GITHUB_REF_NAME}/" install.sh > artifacts/install.sh
+            grep -Fx "version=\${MICROSTACKS_VERSION:-$GITHUB_REF_NAME}" artifacts/install.sh
+          fi
+          awk -v heading="$heading" '
             $0 == heading { found=1; next }
             found && /^## / { exit }
             found { print }
             END { if (!found) exit 1 }
           ' CHANGELOG.md > release-notes.md
           printf '\nShell build: `%s`\n' "$GITHUB_SHA" >> release-notes.md
-          mkdir -p artifacts
-          cp install.sh artifacts/install.sh
           sh -n artifacts/install.sh
           (cd artifacts && sha256sum install.sh > install.sh.sha256)
           go test ./...
@@ -52,7 +60,7 @@ jobs:
           done
       - uses: softprops/action-gh-release@v2
         with:
-          name: Alpha
+          name: ${{ github.ref_name == 'alpha' && 'Alpha' || github.ref_name }}
           prerelease: true
           fail_on_unmatched_files: true
           body_path: release-notes.md
