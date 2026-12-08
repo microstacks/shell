@@ -64,7 +64,7 @@ case "${0##*/}" in
 				printf 'blob\n' >> "$work/registry"
 				test "${fixture_download_error:-no}" = no
 				cp "$work/assets/microstacks-runtime-darwin-arm64.tar.gz" "$destination" ;;
-			"https://fixture.example/releases/${fixture_release:-alpha}/"*)
+			"https://fixture.example/releases/${fixture_release:-v0.1.0-alpha}/"*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
@@ -154,6 +154,13 @@ run() (
 (run Linux yes --cli-only)
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test ! -e "$work/resolver/microstacks.local"
+
+: > "$work/events"
+if (fixture_release=alpha run Linux yes --cli-only); then
+	printf 'rolling alpha must not be accepted as a release tag\n' >&2
+	exit 1
+fi
+grep -Fq 'MICROSTACKS_VERSION must be an exact version tag' "$work/output"
 
 : > "$work/events"
 (fixture_release=v0.1.0-alpha.1 run Linux yes --cli-only)

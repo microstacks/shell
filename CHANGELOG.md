@@ -5,7 +5,7 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
-## Alpha
+## 0.1.0-alpha
 
 On Linux, deploy to all IPv4 interfaces with `stack deploy STACK 0.0.0.0`, or
 select a specific host IP. Deployments using a `.local` name continue to use

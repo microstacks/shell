@@ -8,13 +8,13 @@ name: Release
 
 on:
   push:
-    tags: [alpha]
+    tags: ['v*-alpha', 'v*-alpha.*']
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-alpha
+  group: release-${{ github.ref_name }}
 
 jobs:
   binaries:
@@ -27,7 +27,9 @@ jobs:
           cache: true
       - name: Build
         run: |
-          awk -v heading="## Alpha" '
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          grep -Fx "version=\${MICROSTACKS_VERSION:-$GITHUB_REF_NAME}" install.sh
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '
             $0 == heading { found=1; next }
             found && /^## / { exit }
             found { print }
@@ -52,7 +54,7 @@ jobs:
           done
       - uses: softprops/action-gh-release@v2
         with:
-          name: Alpha
+          name: ${{ github.ref_name }}
           prerelease: true
           fail_on_unmatched_files: true
           body_path: release-notes.md
