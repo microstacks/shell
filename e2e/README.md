@@ -19,6 +19,17 @@ Set `MICROSTACKS_E2E_PREFETCH=1` to pull the public fixtures into the disposable
 nodes with the Docker CLI before running a suite. This uses normal Docker
 registry authentication when configured and avoids anonymous metadata lookups.
 
+To test the public StackHub lookup end to end, choose a public listing whose
+application serves HTTP at `/`, and independently verify the GitHub commit
+imported into the listing:
+
+```sh
+MICROSTACKS_E2E=1 \
+  MICROSTACKS_E2E_STACKHUB_URL=stackhub.cloud/OWNER/STACK \
+  MICROSTACKS_E2E_STACKHUB_SOURCE='https://github.com/OWNER/REPO?ref=COMMIT' \
+  go test ./e2e -run '^TestStackHubDeployment$' -count=1
+```
+
 | Original coverage | Alpha coverage |
 | --- | --- |
 | Basic, composition, and fundamentals | `BasicContracts`, `CompositionContracts`, `DependencyCycles`, `ServiceRoot`, and `LinksAndRemoval`: root rules, nested blocks, inspection, local references, self-links, and shared dependency removal. |

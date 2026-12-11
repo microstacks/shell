@@ -48,6 +48,8 @@ github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWE
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
 github.com/microstacks/stack v0.2.0-alpha h1:3KeTR9ZV9jsJzSu14V+deFMxQHW5aUjnqqnP8V2/wp8=
 github.com/microstacks/stack v0.2.0-alpha/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
+github.com/microstacks/stack v0.2.0-alpha.0.20261211030024-4f2e1cfffbe4 h1:/U/h/UIvazIFrAIX+lNyx8uEneMKgJOIByakli0roPo=
+github.com/microstacks/stack v0.2.0-alpha.0.20261211030024-4f2e1cfffbe4/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=
 github.com/moby/docker-image-spec v1.3.1/go.mod h1:eKmb5VW8vQEh/BAr2yvVNvuiJuY6UIocYsFu/DxxRpo=
 github.com/moby/term v0.5.2 h1:6qk3FJAFDs6i/q3W/pQ97SX192qKfZgGjCQqfCJkgzQ=

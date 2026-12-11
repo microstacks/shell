@@ -38,8 +38,11 @@ func TestParseDomain(t *testing.T) {
 	}
 }
 
-func TestParseGitHub(t *testing.T) {
-	for _, repository := range []string{"github.com/user/repo", "https://github.com/user/repo"} {
+func TestParseRemoteSource(t *testing.T) {
+	for _, repository := range []string{
+		"github.com/user/repo", "https://github.com/user/repo",
+		"stackhub.cloud/user/stack", "https://stackhub.cloud/user/stack",
+	} {
 		current, err := parse(cli.Args{repository, "demo.microstacks.local"})
 		if err != nil || current.control != repository || current.name != "demo.microstacks.local" {
 			t.Fatalf("deployment = %#v, error = %v", current, err)

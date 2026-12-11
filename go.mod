@@ -12,7 +12,7 @@ toolchain go1.26.11
 
 require (
 	github.com/distribution/reference v0.6.0
-	github.com/microstacks/stack v0.2.0-alpha
+	github.com/microstacks/stack v0.2.0-alpha.0.20261211030024-4f2e1cfffbe4
 	github.com/urfave/cli v1.22.16
 )
 

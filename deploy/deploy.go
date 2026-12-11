@@ -21,7 +21,7 @@ import (
 var Cmd = cli.Command{
 	Name:      "deploy",
 	Usage:     "Deploy a Block Stack as a Vector Map",
-	ArgsUsage: "BLOCK-STACK|GITHUB-REPO [LOCAL-DOMAIN|IP|0.0.0.0]",
+	ArgsUsage: "BLOCK-STACK|GITHUB-REPO|STACKHUB-URL [LOCAL-DOMAIN|IP|0.0.0.0]",
 	Flags: []cli.Flag{
 		cli.BoolFlag{Name: "stage", Usage: "Create vectors without snapping them to a node"},
 		cli.StringFlag{Name: "stack", Usage: "Filesystem Block Stack directory"},
