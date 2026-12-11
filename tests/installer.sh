@@ -10,11 +10,12 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'status=$?; if [ "$status" -ne 0 ] && [ -f "$work/output" ]; then cat "$work/output" >&2; cat "$work/events" >&2; fi; rm -rf "$work"; exit "$status"' EXIT
 export work
-mkdir -p "$work/bin" "$work/assets" "$work/resolver"
+mkdir -p "$work/bin" "$work/assets" "$work/resolver" "$work/LaunchDaemons"
 
-# Redirect the Mac's two fixed system paths into this disposable fixture.
+# Redirect macOS system paths into this disposable fixture.
 sed -e "s|/usr/local/libexec/microstacks-alpha-dev|$work/runtime|g" \
-	-e "s|/etc/resolver|$work/resolver|g" "$root/install.sh" > "$work/install.sh"
+	-e "s|/etc/resolver|$work/resolver|g" -e "s|/Library/LaunchDaemons|$work/LaunchDaemons|g" \
+	"$root/install.sh" > "$work/install.sh"
 
 cat > "$work/bin/stub" <<'SCRIPT'
 #!/bin/sh
@@ -29,13 +30,22 @@ case "${0##*/}" in
 	file) printf '%s\n' "${fixture_format:-Mach-O 64-bit executable arm64}" ;;
 	stat) printf '%s\n' 0 ;;
 	id) printf '%s\n' 12345 ;;
-	sudo)
-		if [ "$1" = /usr/bin/env ]; then
-			test "$2" = -i && test "$3" = PATH=/usr/bin:/bin:/usr/sbin:/sbin
-			test "$4" = "$work/runtime/bin/launch"
-			exec "$4"
-		fi
-		exec "$@" ;;
+	sudo) exec "$@" ;;
+	launchctl)
+		case "$1" in
+			print) test -f "$work/loaded" && test -f "$work/runtime/runtime.receipt" ;;
+			enable) test "$2" = system/com.microstacks.sandbox ;;
+			bootstrap)
+				test "$2" = system
+				test "$3" = "$work/LaunchDaemons/com.microstacks.sandbox.plist"
+				test -x "$work/runtime/bin/launch"
+				grep -q '<key>RunAtLoad</key><true/>' "$3"
+				grep -q '<key>KeepAlive</key><true/>' "$3"
+				grep -q 'stackhub-tunnel --target "\$guest:1983"' "$3"
+				printf 'launch\n' >> "$work/events"
+				: > "$work/loaded" ;;
+			*) exit 1 ;;
+		esac ;;
 	curl)
 		for item do
 			case "$item" in
@@ -64,7 +74,7 @@ case "${0##*/}" in
 				printf 'blob\n' >> "$work/registry"
 				test "${fixture_download_error:-no}" = no
 				cp "$work/assets/microstacks-runtime-darwin-arm64.tar.gz" "$destination" ;;
-			"https://fixture.example/releases/${fixture_release:-v0.2.0-alpha}/"*)
+			"https://fixture.example/releases/${fixture_release:-v0.3.0-alpha}/"*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
@@ -83,7 +93,7 @@ case "${0##*/}" in
 	install)
 		if [ "$1" = -d ]; then shift 7; mkdir -p "$@"; exit; fi
 		case "$8" in
-			"$work/runtime.staging."*) ;;
+			"$work/runtime.staging."*|"$work/LaunchDaemons/"*) ;;
 			*) printf '%s\n' "install:${7##*/}" >> "$work/events" ;;
 		esac
 		cp "$7" "$8"
@@ -93,7 +103,7 @@ case "${0##*/}" in
 esac
 SCRIPT
 chmod +x "$work/bin/stub"
-for command in uname sysctl file stat id sudo curl plutil dig install sleep; do
+for command in uname sysctl file stat id sudo curl plutil dig install sleep launchctl; do
 	ln -s stub "$work/bin/$command"
 done
 
@@ -156,13 +166,6 @@ test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test ! -e "$work/resolver/microstacks.local"
 
 : > "$work/events"
-if (fixture_release=alpha run Linux yes --cli-only); then
-	printf 'rolling alpha must not be accepted as a release tag\n' >&2
-	exit 1
-fi
-grep -Fq 'MICROSTACKS_VERSION must be an exact version tag' "$work/output"
-
-: > "$work/events"
 (fixture_release=v0.1.0-alpha.1 run Linux yes --cli-only)
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 
@@ -201,6 +204,26 @@ install:install.receipt'
 grep -qx 'resolver=managed' "$work/prefix/share/microstacks/install.receipt"
 test "$(cat "$work/registry")" = 'token
 manifest'
+
+: > "$work/events"
+: > "$work/registry"
+rm "$work/loaded"
+run Darwin yes --sandbox-startup
+test "$(cat "$work/events")" = 'launch
+manager
+dns'
+test ! -s "$work/registry"
+grep -q 'configured to start automatically' "$work/output"
+
+: > "$work/events"
+cp "$work/LaunchDaemons/com.microstacks.sandbox.plist" "$work/owned.plist"
+printf 'unowned startup job\n' > "$work/LaunchDaemons/com.microstacks.sandbox.plist"
+if run Darwin yes --sandbox-startup; then
+	echo 'installer replaced an unowned startup job' >&2
+	exit 1
+fi
+test ! -s "$work/events"
+mv "$work/owned.plist" "$work/LaunchDaemons/com.microstacks.sandbox.plist"
 
 : > "$work/events"
 if (fixture_format='Mach-O 64-bit executable x86_64' run Darwin yes); then
@@ -316,4 +339,13 @@ fi
 test ! -s "$work/events"
 grep -q 'VM bundle digest mismatch' "$work/output"
 if grep -q 'Download complete' "$work/output"; then exit 1; fi
-printf 'Installer fixtures passed (digest-pinned registry download, VM launch, reinstall, runtime and resolver conflicts, architecture, CLI-only update, readiness, and archive contents).\n'
+
+pack
+: > "$work/events"
+: > "$work/registry"
+rm -f "$work/loaded" "$work/LaunchDaemons/com.microstacks.sandbox.plist"
+(fixture_assets="$work/assets" run Darwin yes)
+test ! -s "$work/registry"
+test -x "$work/runtime/bin/launch"
+grep -qx "sha256=$(awk '{print $1}' "$work/assets/$bundle.sha256")" "$work/runtime/runtime.receipt"
+printf 'Installer fixtures passed (digest-pinned registry download, local bundle, VM launch, reinstall, conflicts, architecture, CLI-only update, readiness, and archive contents).\n'

@@ -10,9 +10,10 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'status=$?; if [ "$status" -ne 0 ] && [ -f "$work/output" ]; then cat "$work/output" >&2; fi; rm -rf "$work"; exit "$status"' EXIT
 export work
-mkdir -p "$work/bin" "$work/local/bin" "$work/home" "$work/resolver"
+mkdir -p "$work/bin" "$work/local/bin" "$work/home" "$work/resolver" "$work/LaunchDaemons"
 
 sed -e "s|/usr/local|$work/local|g" -e "s|/etc/resolver|$work/resolver|g" \
+	-e "s|/Library/LaunchDaemons|$work/LaunchDaemons|g" \
 	-e 's|/sbin/route|route|g' -e 's|/usr/sbin/arp|arp|g' "$root/uninstall.sh" > "$work/uninstall.sh"
 
 cat > "$work/bin/stub" <<'SCRIPT'
@@ -22,6 +23,18 @@ case "${0##*/}" in
 	uname) printf 'Darwin\n' ;;
 	id) printf '12345\n' ;;
 	stat) printf '0\n' ;;
+	plutil)
+		case "$2" in
+			Label) grep -qx 'com.microstacks.sandbox' "$6" && printf 'com.microstacks.sandbox\n' ;;
+			ProgramArguments.4) printf '%s\n' "$work/local/libexec/microstacks-alpha-dev" ;;
+			*) exit 1 ;;
+		esac ;;
+	launchctl)
+		case "$1" in
+			print) test -f "$work/loaded" ;;
+			bootout) rm "$work/loaded" ;;
+			*) exit 1 ;;
+		esac ;;
 	curl) test "${busy:-no}" = yes ;;
 	ps) cat "$work/processes" ;;
 	pkgutil)
@@ -48,7 +61,7 @@ case "${0##*/}" in
 esac
 SCRIPT
 chmod +x "$work/bin/stub"
-for command in uname id stat curl ps pkgutil arp netstat route sudo; do
+for command in uname id stat plutil launchctl curl ps pkgutil arp netstat route sudo; do
 	ln -s stub "$work/bin/$command"
 done
 
@@ -122,8 +135,21 @@ test -f "$runtime".backup.*/microstacks-alpha-dev/state/host.raw
 mkdir -p "$runtime/state"
 printf 'bundle runtime data\n' > "$runtime/state/host.raw"
 printf 'microstacks-runtime-v1\nsha256=fixture\n' > "$runtime/runtime.receipt"
+job=$work/LaunchDaemons/com.microstacks.sandbox.plist
+printf 'unowned\n' > "$job"
+if run --purge; then
+	echo 'uninstaller removed an unowned startup job' >&2
+	exit 1
+fi
+test -f "$runtime/state/host.raw" && test -f "$job"
+printf 'com.microstacks.sandbox\n' > "$job"
+: > "$work/loaded"
+run --dry-run
+grep -q 'Unload Sandbox startup job' "$work/output"
+test -f "$work/loaded" && test -f "$job"
 run
 test ! -e "$runtime"
+test ! -e "$job" && test ! -e "$work/loaded"
 grep -ql 'bundle runtime data' "$runtime".backup.*/microstacks-alpha-dev/state/host.raw
 ! grep -q 'Forget package receipt' "$work/output"
 printf 'Uninstaller fixtures passed (preview, backup, active manager guard, purge, bundle, and receipt ownership).\n'

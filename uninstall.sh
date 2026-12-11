@@ -15,6 +15,8 @@ receipt=$prefix/share/microstacks/install.receipt
 resolver=/etc/resolver/microstacks.local
 runtime=/usr/local/libexec/microstacks-alpha-dev
 package=com.microstacks.alpha-runtime-local
+label=com.microstacks.sandbox
+plist=/Library/LaunchDaemons/$label.plist
 
 fail() {
 	printf 'Microstacks uninstall: %s\n' "$*" >&2
@@ -50,6 +52,19 @@ remove() {
 	if [ "$dry" = no ]; then
 		sudo rm -f -- "$1"
 	fi
+}
+
+startup() {
+	exists "$plist" || return 0
+	file "$plist" && [ "$(stat -f %u "$plist")" = 0 ] &&
+		[ "$(plutil -extract Label raw -o - "$plist")" = "$label" ] &&
+		[ "$(plutil -extract ProgramArguments.4 raw -o - "$plist")" = "$runtime" ] ||
+		fail "unrecognized Sandbox startup job: $plist"
+	printf 'Unload Sandbox startup job %s\n' "$label"
+	if [ "$dry" = no ] && sudo launchctl print "system/$label" >/dev/null 2>&1; then
+		sudo launchctl bootout "system/$label" || fail "could not unload Sandbox startup job"
+	fi
+	remove "$plist"
 }
 
 archive() {
@@ -214,12 +229,14 @@ fi
 if exists "$check"; then
 	[ -d "$check" ] && [ ! -L "$check" ] || fail "unexpected runtime path: $check"
 fi
-if [ "$cli$dns$installed$forget" = nononono ] && ! exists "$check" && ! exists "$receipt"; then
+if [ "$cli$dns$installed$forget" = nononono ] && ! exists "$check" && ! exists "$receipt" &&
+	{ [ "$legacy" = yes ] || ! exists "$plist"; }; then
 	printf 'No matching Microstacks installation found.\n'
 	exit 0
 fi
 
 if [ "$dry" = yes ]; then printf 'Dry run: no changes will be made.\n'; fi
+if [ "$legacy" = no ]; then startup; fi
 if [ "$installed" = yes ] || exists "$check"; then
 	stop
 	route 192.168.64.3 52:54:00:44:00:01

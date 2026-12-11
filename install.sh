@@ -7,7 +7,7 @@
 
 set -eu
 
-version=${MICROSTACKS_VERSION:-v0.2.0-alpha}
+version=${MICROSTACKS_VERSION:-v0.3.0-alpha}
 prefix=${MICROSTACKS_PREFIX:-/usr/local}
 repository=${MICROSTACKS_RELEASE_BASE:-https://github.com/microstacks/shell/releases/download}
 assets=${MICROSTACKS_RELEASE_DIR:-}
@@ -17,6 +17,7 @@ resolver=192.168.64.1
 runtime=/usr/local/libexec/microstacks-alpha-dev
 cli=no
 dns=yes
+boot=no
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/microstacks-install.XXXXXX")
 staging=
 lock=
@@ -38,6 +39,7 @@ for option do
 	case "$option" in
 		--cli-only) cli=yes ;;
 		--external-dns) dns=no ;;
+		--sandbox-startup) boot=yes ;;
 		*) fail "unknown option: $option" ;;
 	esac
 done
@@ -82,6 +84,7 @@ case "$system" in
 	*) fail "unsupported operating system: $system" ;;
 esac
 [ "$dns" = yes ] || [ "$system:$cli" = linux:no ] || fail "--external-dns is for Linux runtime installations"
+[ "$boot" = no ] || [ "$system:$cli" = darwin:no ] || fail "--sandbox-startup is for macOS runtime installations"
 
 base=${repository%/}/$version
 if command -v shasum >/dev/null 2>&1; then
@@ -134,7 +137,7 @@ registry() {
 
 manifest() {
 	case "$architecture" in
-		arm64) pinned=sha256:b996f33c7a42f2b1d67ce3f6f42347b628ccfd422cda8dbf4efcaa82c938e584 ;;
+		arm64) pinned=sha256:b5e35edcddbdc5159ab7b6e21ff9e64171df85a3ad1bcd6744972ad4e28bacca ;;
 		*) fail "this alpha does not provide a macOS runtime for $architecture" ;;
 	esac
 	origin=https://registry-1.docker.io/v2/microstacks/sandbox
@@ -195,8 +198,68 @@ reserve() {
 	lock=$runtime.lock
 }
 
+startup() {
+	label=com.microstacks.sandbox
+	service=system/$label
+	plist=/Library/LaunchDaemons/$label.plist
+	job=$temporary/$label.plist
+	cat > "$job" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>com.microstacks.sandbox</string>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>ThrottleInterval</key><integer>15</integer>
+	<key>StandardOutPath</key><string>/var/log/microstacks-sandbox.log</string>
+	<key>StandardErrorPath</key><string>/var/log/microstacks-sandbox.log</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string><string>-c</string>
+		<string><![CDATA[
+set -eu
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+guest=192.168.64.3
+if ! ifconfig lo0 | grep -q 'inet 127\.0\.6\.7 '; then
+	ifconfig lo0 inet 127.0.6.7/32 alias
+fi
+"$1/bin/runtime" stackhub-tunnel --target "$guest:1983" &
+relay=$!
+trap 'kill "$relay" 2>/dev/null || true' EXIT
+trap 'exit 0' HUP INT TERM
+# Reuse a running guest on an existing install. At boot, start the VM and edge.
+if ! curl --noproxy '*' -fs --max-time 2 "http://$guest:1983/_ping" >/dev/null ||
+	[ -z "$(dig +short +time=1 +tries=1 @192.168.64.1 com.microstacks.edge.local. A 2>/dev/null)" ]; then
+	"$1/bin/launch"
+fi
+wait "$relay"
+		]]></string>
+		<string>microstacks-sandbox</string>
+PLIST
+	printf '\t\t<string>%s</string>\n\t</array>\n</dict>\n</plist>\n' "$runtime" >> "$job"
+	if [ -e "$plist" ] || [ -L "$plist" ]; then
+		[ -f "$plist" ] && [ ! -L "$plist" ] && [ "$(stat -f %u "$plist")" = 0 ] &&
+			cmp -s "$job" "$plist" || fail "$plist already exists with different settings; leaving it unchanged"
+	else
+		$sudo install -o root -g wheel -m 0644 "$job" "$plist" || fail "could not install $plist"
+	fi
+	if ! $sudo launchctl print "$service" >/dev/null 2>&1; then
+		$sudo launchctl enable "$service" &&
+			$sudo launchctl bootstrap system "$plist" || fail "could not load $service"
+	fi
+}
+
 bundle() {
-	manifest
+	bundle_file=$temporary/runtime.tar.gz
+	if [ -n "$assets" ]; then
+		bundle_asset=microstacks-runtime-darwin-$architecture.tar.gz
+		download "$bundle_asset"
+		bundle_file=$temporary/$bundle_asset
+	else
+		manifest
+	fi
 	marker=$runtime/runtime.receipt
 	if [ -e "$runtime" ] || [ -L "$runtime" ]; then
 		[ -d "$runtime" ] && [ ! -L "$runtime" ] && [ "$(stat -f %u "$runtime")" = 0 ] &&
@@ -204,14 +267,15 @@ bundle() {
 			grep -qx 'microstacks-runtime-v1' "$marker" &&
 			grep -qx "sha256=$actual" "$marker" ||
 			fail "a different runtime is installed; archive it with uninstall.sh first, or use --cli-only"
-		if ready; then return; fi
 		reserve
 	else
 		if curl --noproxy '*' -fs --max-time 2 "$manager/_ping" >/dev/null; then
 			fail "a manager is already listening at $manager; stop it before installing the runtime"
 		fi
-		pull
-		unpack "$temporary/runtime.tar.gz"
+		if [ -z "$assets" ]; then
+			pull
+		fi
+		unpack "$bundle_file"
 		printf 'microstacks-runtime-v1\nsha256=%s\n' "$actual" > "$temporary/runtime.receipt"
 		$sudo mkdir -p "${runtime%/*}"
 		reserve
@@ -232,8 +296,7 @@ bundle() {
 		staging=
 	fi
 	printf 'Starting the Microstacks Docker VM...\n'
-	$sudo /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin "$runtime/bin/launch" ||
-		fail "the macOS runtime could not be started"
+	startup
 	wait_for_runtime
 }
 
@@ -470,6 +533,23 @@ if [ "$(id -u)" -eq 0 ]; then
 else
 	command -v sudo >/dev/null 2>&1 || fail "sudo is required"
 	sudo=sudo
+fi
+
+if [ "$boot" = yes ]; then
+	marker=$runtime/runtime.receipt
+	[ -d "$runtime" ] && [ ! -L "$runtime" ] && [ "$(stat -f %u "$runtime")" = 0 ] &&
+		[ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(stat -f %u "$marker")" = 0 ] &&
+		grep -qx 'microstacks-runtime-v1' "$marker" || fail "no trusted Sandbox installation at $runtime"
+	for name in launch runtime; do
+		binary=$runtime/bin/$name
+		[ -x "$binary" ] && [ -f "$binary" ] && [ ! -L "$binary" ] &&
+			[ "$(stat -f %u "$binary")" = 0 ] || fail "untrusted Sandbox executable: $binary"
+	done
+	reserve
+	startup
+	wait_for_runtime
+	printf 'Sandbox is configured to start automatically on macOS.\n'
+	exit 0
 fi
 
 asset=stack-${system}-${architecture}

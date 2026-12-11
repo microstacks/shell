@@ -5,6 +5,13 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.3.0-alpha
+
+- Deploy public Block Stacks from StackHub URLs. Each deployment records the
+  exact GitHub commit imported by StackHub.
+- Fix clean macOS Sandbox installs. Sandbox starts without the legacy guest
+  agent, so the current Overlay can serve application traffic on first deploy.
+
 ## 0.2.0-alpha
 
 Vectors can start and connect to their private dependencies while the router
