@@ -36,10 +36,10 @@ required.
 
 ## Install
 
-Install Microstacks 0.2.0-alpha:
+Install the published alpha:
 
 ```sh
-curl -fsSL https://github.com/microstacks/shell/releases/download/v0.2.0-alpha/install.sh | sh
+curl -sSL https://install.microstacks.com | sh
 ```
 
 For source development:
