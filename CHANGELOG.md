@@ -5,6 +5,12 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.4.0-alpha
+
+- Report deploy requests for public StackHub listings so their deploy counts
+  can update. Browsing a listing or deploying directly from GitHub does not
+  increment its count.
+
 ## 0.3.0-alpha
 
 - Deploy public Block Stacks from StackHub URLs. Each deployment records the

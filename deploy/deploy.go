@@ -42,7 +42,7 @@ func action(command *cli.Context) error {
 	} else {
 		names = []string{request.control}
 	}
-	source, err := repository.Resolve(directory, names...)
+	source, err := repository.ResolveForDeploy(directory, names...)
 	if err != nil {
 		return err
 	}

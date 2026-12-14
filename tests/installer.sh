@@ -74,7 +74,7 @@ case "${0##*/}" in
 				printf 'blob\n' >> "$work/registry"
 				test "${fixture_download_error:-no}" = no
 				cp "$work/assets/microstacks-runtime-darwin-arm64.tar.gz" "$destination" ;;
-			"https://fixture.example/releases/${fixture_release:-v0.3.0-alpha}/"*)
+			"https://fixture.example/releases/${fixture_release:-v0.4.0-alpha}/"*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
