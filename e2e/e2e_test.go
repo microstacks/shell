@@ -603,11 +603,19 @@ func prefetch(t *testing.T, cluster testbed, images ...string) {
 	if os.Getenv("MICROSTACKS_E2E_PREFETCH") != "1" {
 		return
 	}
+	timeout := 5 * time.Minute
+	if value := os.Getenv("MICROSTACKS_E2E_PREFETCH_TIMEOUT"); value != "" {
+		var err error
+		timeout, err = time.ParseDuration(value)
+		if err != nil || timeout <= 0 {
+			t.Fatalf("invalid MICROSTACKS_E2E_PREFETCH_TIMEOUT %q: expected a positive Go duration", value)
+		}
+	}
 	nodes := append([]node{{name: cluster.managerName, endpoint: cluster.manager}}, cluster.workers...)
 	for _, current := range nodes {
 		for _, image := range images {
 			t.Logf("Pulling fixture %s on %s", image, current.name)
-			dock(t, 5*time.Minute, "-H", current.endpoint, "pull", image)
+			dock(t, timeout, "-H", current.endpoint, "pull", image)
 		}
 	}
 }

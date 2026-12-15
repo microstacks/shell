@@ -1,0 +1,175 @@
+# Copyright 2026 Infranet Technologies, PBC
+# Author: Ashish Thakwani
+# SPDX-License-Identifier: BUSL-1.1
+# Change Date: Four years after first public distribution of this version under BUSL-1.1.
+# Change License: MPL-2.0 (see LICENSE).
+
+name: Docker e2e
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      overlay-image:
+        description: Overlay image to test (prefer a digest)
+        type: string
+  workflow_call:
+    inputs:
+      overlay-image:
+        description: Overlay image to test (prefer a digest)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: matrix
+        name: Plan suites for each commit
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          commits=$(mktemp)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [[ "$BEFORE" =~ ^0+$ ]]; then
+              jq -r '.commits[]?.id' "$GITHUB_EVENT_PATH" >> "$commits"
+            else
+              if ! git cat-file -e "${BEFORE}^{commit}"; then
+                git fetch --no-tags origin "$BEFORE"
+              fi
+              git rev-list "$BEFORE..$GITHUB_SHA" >> "$commits"
+            fi
+          fi
+          printf '%s\n' "$GITHUB_SHA" >> "$commits"
+          matrix=$(jq -Rsc '
+            split("\n") | map(select(length > 0)) | unique |
+            if any(.[]; test("^[0-9a-f]{40}$") | not) then error("Invalid commit SHA")
+            elif length > 64 then error("Split the push: four suites per commit exceed the 256-job limit")
+            else {include: [.[] as $sha |
+              ("core", "applications", "openwebui", "cold-qwen") as $suite |
+              {sha: $sha, suite: $suite}]}
+            end
+          ' "$commits")
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: ${{ matrix.suite }} (${{ matrix.sha }})
+    needs: plan
+    if: needs.plan.result == 'success'
+    runs-on: ${{ vars.MICROSTACKS_E2E_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      MICROSTACKS_E2E: '1'
+      MICROSTACKS_E2E_MULTI: '1'
+      MICROSTACKS_E2E_EXAMPLES: '1'
+      MICROSTACKS_E2E_OPENWEBUI: '1'
+      MICROSTACKS_E2E_COLD_QWEN: '1'
+      MICROSTACKS_E2E_PREFETCH: '1'
+      MICROSTACKS_E2E_PREFETCH_TIMEOUT: 20m
+      MICROSTACKS_E2E_STACKHUB_URL: stackhub.cloud/athakwani/wordpress
+      MICROSTACKS_E2E_STACKHUB_SOURCE: 'https://github.com/microstacks/wordpress?ref=024bb6bac6524ec8ebb886251314ae52257dc263'
+      MICROSTACKS_E2E_DIND_IMAGE: docker@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
+      MICROSTACKS_E2E_OVERLAY_IMAGE: ${{ inputs.overlay-image || 'microstacks/overlay@sha256:1f44b8270de799f01adf8c2341363018494fefb49ca9fb84ebca1d777c5df5d7' }}
+    steps:
+      - name: Free space on the disposable hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+      - uses: actions/checkout@v4
+        with:
+          repository: microstacks/shell
+          ref: ${{ github.repository == 'microstacks/shell' && matrix.sha || 'main' }}
+          path: shell
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.repository == 'microstacks/stack' || github.repository == 'microstacks/overlay'
+        with:
+          ref: ${{ matrix.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: shell/go.mod
+          cache-dependency-path: shell/go.sum
+      - name: Use the Stack revision under test
+        if: github.repository == 'microstacks/stack'
+        run: go work init ./shell ./source
+      - name: Build the Overlay revision under test
+        if: github.repository == 'microstacks/overlay'
+        env:
+          TARGET_SHA: ${{ matrix.sha }}
+        run: |
+          image="microstacks/overlay:e2e-$TARGET_SHA"
+          make -C source image IMAGE="$image"
+          printf 'MICROSTACKS_E2E_OVERLAY_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+      - name: Prepare Docker fixtures
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          docker info --format 'Docker {{.ServerVersion}}, {{.Architecture}}'
+          docker_root=$(docker info --format '{{.DockerRootDir}}')
+          sudo df -h "$docker_root" "$RUNNER_TEMP"
+          if [[ "$SUITE" == openwebui || "$SUITE" == cold-qwen ]]; then
+            available=$(sudo df -Pk "$docker_root" | awk 'NR == 2 {print $4}')
+            if (( available < 24 * 1024 * 1024 )); then
+              echo "::error::Model e2e needs 24 GiB free for Docker fixtures. Configure MICROSTACKS_E2E_RUNNER with a larger GitHub-hosted runner."
+              exit 1
+            fi
+          fi
+          docker pull "$MICROSTACKS_E2E_DIND_IMAGE"
+          if ! docker image inspect "$MICROSTACKS_E2E_OVERLAY_IMAGE" >/dev/null 2>&1; then
+            docker pull "$MICROSTACKS_E2E_OVERLAY_IMAGE"
+          fi
+      - name: Run and verify the suite
+        working-directory: shell
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -o pipefail
+          case "$SUITE" in
+            core)
+              required=(TestSingleNodeCapabilities TestMultiNodePlacement TestPrivateRESTReadiness TestSecretHandoffOnFreshSwarm TestDirectGitHubDeployment TestStackHubDeployment)
+              pattern="^($(IFS='|'; echo "${required[*]}"))$"
+              ;;
+            applications)
+              pattern='^TestApplicationExamples$'
+              required=(TestApplicationExamples/RedisReplicaSet TestApplicationExamples/RedisCluster TestApplicationExamples/MongoReplicaSet TestApplicationExamples/MongoCluster)
+              ;;
+            openwebui)
+              pattern='^TestOpenWebUIExample$'
+              required=(TestOpenWebUIExample/GeneratesResponse)
+              ;;
+            cold-qwen)
+              pattern='^TestColdQwenDeploy$'
+              required=(TestColdQwenDeploy)
+              ;;
+            *) exit 1 ;;
+          esac
+          log="$RUNNER_TEMP/e2e-$SUITE.jsonl"
+          go test ./e2e -run "$pattern" -count=1 -timeout 75m -json | tee "$log"
+          for name in "${required[@]}"; do
+            if ! jq -es --arg name "$name" 'any(.[]; .Action == "pass" and .Test == $name)' "$log" >/dev/null; then
+              echo "::error::$name did not run and pass"
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ matrix.suite }}-${{ matrix.sha }}
+          path: ${{ runner.temp }}/e2e-*.jsonl
+          if-no-files-found: ignore
+          retention-days: 7

@@ -26,6 +26,7 @@ func TestColdQwenDeploy(t *testing.T) {
 	ollama := os.Getenv("MICROSTACKS_E2E_OLLAMA_IMAGE")
 	if ollama == "" {
 		ollama = "ollama/ollama:0.32.5"
+		prefetch(t, cluster, ollama)
 	} else {
 		archive := filepath.Join(t.TempDir(), "ollama.tar")
 		dock(t, 2*time.Minute, "image", "save", "-o", archive, ollama)
