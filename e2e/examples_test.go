@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// MongoDB 8.3.16 and later recognize Ubuntu's 7.0.0-* kernel release strings.
+const mongoImage = "mongo:8.3.18"
+
 func TestApplicationExamples(t *testing.T) {
 	if os.Getenv("MICROSTACKS_E2E_EXAMPLES") != "1" {
 		t.Skip("set MICROSTACKS_E2E_EXAMPLES=1 to run image-heavy application examples")
@@ -22,7 +25,7 @@ func TestApplicationExamples(t *testing.T) {
 	binary := build(t)
 	image := bootstrap(t)
 	cluster := provision(t, image)
-	prefetch(t, cluster, "caddy:2", "redis:8.8.1", "redis/redisinsight:3.8.0", "haohanyang/compass-web:latest", "mongo:8.3.7", "alpine/mongosh:latest")
+	prefetch(t, cluster, "caddy:2", "redis:8.8.1", "redis/redisinsight:3.8.0", "haohanyang/compass-web:latest", mongoImage, "alpine/mongosh:latest")
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
@@ -220,11 +223,12 @@ func mongoReplicaSet(t *testing.T, binary string, environment []string, cluster 
 	t.Helper()
 	current := example(t, binary, environment, "mongo-rs")
 	defer current.cleanup()
+	defer current.mongoDiagnostics(cluster.manager)
 	steps := checks{t: t, run: current.run}
 
 	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	current.run.expect(t, 5*time.Minute, "mount", "--require", "127.0.0.1:27017", "--env", "CW_MONGO_URI=mongodb://1.localhost:27017,2.localhost:27017,3.localhost:27017/?replicaSet=rs0", "haohanyang/compass-web", current.control+"/")
-	current.run.expect(t, 3*time.Minute, "import", "mongo:8.3.7", current.control+"/mongo", "--", "mongod", "--replSet", "rs0", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
+	current.run.expect(t, 3*time.Minute, "import", mongoImage, current.control+"/mongo", "--", "mongod", "--replSet", "rs0", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
 	current.run.expect(t, time.Minute, "import", current.control+"/mongo", current.control+"/mongo/mongo")
 	const init = `rs.initiate({_id:"rs0",members:[{_id:0,host:"1.localhost:27017"},{_id:1,host:"2.localhost:27017"},{_id:2,host:"3.localhost:27017"}]});`
 	steps.command("Import Mongo replica example config", "import", "--no-restart", "--require", "127.0.0.1:27017,127.0.0.2:27017,127.0.0.3:27017", "alpine/mongosh:latest", current.control+"/config", "--", "mongosh", "--host", "1.localhost", "--quiet", "--eval", init)
@@ -275,14 +279,15 @@ func mongoCluster(t *testing.T, binary string, environment []string, cluster tes
 	t.Helper()
 	current := example(t, binary, environment, "mongo-cluster")
 	defer current.cleanup()
+	defer current.mongoDiagnostics(cluster.manager)
 	steps := checks{t: t, run: current.run}
 
 	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	current.run.expect(t, 5*time.Minute, "mount", "--require", "127.0.0.1:27017", "--env", "CW_MONGO_URI=mongodb://127.0.0.1:27017", "--http-port", "8080", "haohanyang/compass-web", current.control+"/")
-	current.run.expect(t, 3*time.Minute, "import", "--require", "127.0.0.1:27019,127.0.0.2:27019,127.0.0.3:27019", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "mongo:8.3.7", current.control+"/query", "--", "mongos", "--configdb", "cfg/1.localhost:27019,2.localhost:27019,3.localhost:27019", "--bind_ip", "${INSTANCE}.localhost")
-	current.run.expect(t, 3*time.Minute, "import", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "--mask", "27017/tcp", "--endpoint", "27019/tcp", "mongo:8.3.7", current.control+"/query/config", "--", "mongod", "--configsvr", "--replSet", "cfg", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
-	current.run.expect(t, 3*time.Minute, "import", "--mask", "27017/tcp", "--endpoint", "27018/tcp", "mongo:8.3.7", current.control+"/query/shard0", "--", "mongod", "--shardsvr", "--replSet", "shard0", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
-	current.run.expect(t, 3*time.Minute, "import", "--mask", "27017/tcp", "--endpoint", "27028/tcp", "mongo:8.3.7", current.control+"/query/shard1", "--", "mongod", "--shardsvr", "--replSet", "shard1", "--bind_ip", "${INSTANCE}.localhost", "--port", "27028", "--wiredTigerCacheSizeGB", "0.25")
+	current.run.expect(t, 3*time.Minute, "import", "--require", "127.0.0.1:27019,127.0.0.2:27019,127.0.0.3:27019", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", mongoImage, current.control+"/query", "--", "mongos", "--configdb", "cfg/1.localhost:27019,2.localhost:27019,3.localhost:27019", "--bind_ip", "${INSTANCE}.localhost")
+	current.run.expect(t, 3*time.Minute, "import", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "--mask", "27017/tcp", "--endpoint", "27019/tcp", mongoImage, current.control+"/query/config", "--", "mongod", "--configsvr", "--replSet", "cfg", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
+	current.run.expect(t, 3*time.Minute, "import", "--mask", "27017/tcp", "--endpoint", "27018/tcp", mongoImage, current.control+"/query/shard0", "--", "mongod", "--shardsvr", "--replSet", "shard0", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
+	current.run.expect(t, 3*time.Minute, "import", "--mask", "27017/tcp", "--endpoint", "27028/tcp", mongoImage, current.control+"/query/shard1", "--", "mongod", "--shardsvr", "--replSet", "shard1", "--bind_ip", "${INSTANCE}.localhost", "--port", "27028", "--wiredTigerCacheSizeGB", "0.25")
 	current.run.expect(t, 5*time.Minute, "import", "--no-restart", "--require", "127.0.0.1:27019,127.0.0.2:27019,127.0.0.3:27019", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "alpine/mongosh:latest", current.control+"/init", "--", "mongosh", "--nodb", "--quiet", "--eval", mongoInit())
 	current.run.expect(t, 5*time.Minute, "import", "--no-restart", "--require", "127.0.0.1:27017", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "alpine/mongosh:latest", current.control+"/config", "--", "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", mongoConfig())
 	current.run.expect(t, time.Minute, "import", current.control+"/query", current.control+"/query/query", current.control+"/config/")
@@ -413,6 +418,26 @@ func (current application) stage() {
 func (current application) cleanup() {
 	_, _ = current.run.execute(3*time.Minute, "kill", "-r", current.domain)
 	_, _ = current.run.execute(time.Minute, "rm", "-r", current.control)
+}
+
+func (current application) mongoDiagnostics(manager string) {
+	if !current.t.Failed() {
+		return
+	}
+	ids, err := command(10*time.Second, "docker", "-H", manager, "ps", "-aq",
+		"--filter", "label=com.microstacks.vector.map="+current.domain, "--filter", "ancestor="+mongoImage)
+	if err != nil {
+		current.t.Logf("list MongoDB containers: %v: %s", err, ids)
+		return
+	}
+	for index, id := range strings.Fields(ids) {
+		if index == 10 {
+			break
+		}
+		status, _ := command(5*time.Second, "docker", "-H", manager, "inspect", "-f", "{{.Name}}: status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}}", id)
+		logs, err := command(5*time.Second, "docker", "-H", manager, "logs", "--tail", "20", id)
+		current.t.Logf("MongoDB container %s %s (logs: %v):\n%s", id, strings.TrimSpace(status), err, logs)
+	}
 }
 
 func (current application) runCommand(t *testing.T, manager, container string, arguments ...string) string {

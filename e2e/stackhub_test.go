@@ -46,8 +46,11 @@ func deployRemoteWordPress(t *testing.T, source, name string) string {
 	image := bootstrap(t)
 	cluster := provision(t, image)
 	prefetch(t, cluster, "caddy:2", "mysql:9.7.1", "wordpress:7.0.2")
-	run := runner{binary: binary, directory: t.TempDir(), environment: append(os.Environ(),
-		"MICROSTACKS_HOST="+cluster.manager, "MICROSTACKS_OVERLAY_IMAGE="+image)}
+	environment := append(os.Environ(), "MICROSTACKS_HOST="+cluster.manager, "MICROSTACKS_OVERLAY_IMAGE="+image)
+	if token := os.Getenv("MICROSTACKS_E2E_GITHUB_TOKEN"); token != "" {
+		environment = append(environment, "MICROSTACKS_GITHUB_TOKEN="+token)
+	}
+	run := runner{binary: binary, directory: t.TempDir(), environment: environment}
 	domain := fmt.Sprintf("%s-%d.microstacks.local", name, time.Now().UnixNano())
 	t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
 

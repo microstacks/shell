@@ -468,8 +468,11 @@ func waitRunning(t *testing.T, run runner, target string, count int) string {
 	t.Helper()
 	return wait(t, 3*time.Minute, func() (string, error) {
 		output, err := run.execute(30*time.Second, "ps", "-r", target)
-		if err != nil || strings.Count(output, "running") < count {
-			return output, fmt.Errorf("want %d running vectors: %w", count, err)
+		if err != nil {
+			return output, err
+		}
+		if running := strings.Count(output, "running"); running < count {
+			return output, fmt.Errorf("want %d running vectors, got %d", count, running)
 		}
 		return output, nil
 	})

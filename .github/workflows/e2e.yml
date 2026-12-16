@@ -119,6 +119,7 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: |
+          uname -r
           docker info --format 'Docker {{.ServerVersion}}, {{.Architecture}}'
           docker_root=$(docker info --format '{{.DockerRootDir}}')
           sudo df -h "$docker_root" "$RUNNER_TEMP"
@@ -137,6 +138,7 @@ jobs:
         working-directory: shell
         env:
           SUITE: ${{ matrix.suite }}
+          MICROSTACKS_E2E_GITHUB_TOKEN: ${{ matrix.suite == 'core' && github.token || '' }}
         run: |
           set -o pipefail
           case "$SUITE" in

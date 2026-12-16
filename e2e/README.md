@@ -33,6 +33,11 @@ registry authentication when configured and avoids anonymous metadata lookups.
 `MICROSTACKS_E2E_PREFETCH_TIMEOUT` overrides the five-minute timeout per image
 and per node (for example, `20m`).
 
+The GitHub and StackHub tests use the workflow's read-only GitHub token for
+GitHub metadata in CI so they do not share the hosted runner's anonymous REST
+quota. Local runs can set `MICROSTACKS_E2E_GITHUB_TOKEN` or omit it for anonymous
+access. StackHub lookups and raw manifest downloads remain unauthenticated.
+
 To test the public StackHub lookup end to end, choose a public listing whose
 application serves HTTP at `/`, and independently verify the GitHub commit
 imported into the listing:
