@@ -52,6 +52,8 @@ github.com/microstacks/stack v0.4.0-alpha h1:g0lSznjPbBcn0WQGE2Xi8ePMm4+jMAcGUmX
 github.com/microstacks/stack v0.4.0-alpha/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
 github.com/microstacks/stack v0.4.0-alpha.0.20261216000357-b0c3d6ce8a2f h1:lOQ/EDS+zPAxFCRroLSMNDs48c0CLWwS+zt9slZ1CrA=
 github.com/microstacks/stack v0.4.0-alpha.0.20261216000357-b0c3d6ce8a2f/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
+github.com/microstacks/stack v0.5.0-alpha h1:+1W7Q7HDwt1nwcYFucVornnFkyRCsVeZ3xb10WcvQ04=
+github.com/microstacks/stack v0.5.0-alpha/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=
 github.com/moby/docker-image-spec v1.3.1/go.mod h1:eKmb5VW8vQEh/BAr2yvVNvuiJuY6UIocYsFu/DxxRpo=
 github.com/moby/term v0.5.2 h1:6qk3FJAFDs6i/q3W/pQ97SX192qKfZgGjCQqfCJkgzQ=

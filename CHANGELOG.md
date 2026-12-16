@@ -5,6 +5,13 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.5.0-alpha
+
+- Use reverse SSH for both direct dependencies and explicit links, so multiple
+  consumers such as Open WebUI and OpenClaw can share the same Ollama instance.
+- Stop reporting CLI deployments to StackHub. Deploying from StackHub URLs
+  remains supported.
+
 ## 0.4.0-alpha
 
 - Report deploy requests for public StackHub listings so their deploy counts
