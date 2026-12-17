@@ -464,9 +464,28 @@ func discoveryWithoutRouter(t *testing.T, binary string, environment []string, c
 		t.Fatalf("expected app and Redis on separate workers:\n%s", listing)
 	}
 	root := container(t, cluster.manager, domain, "/", "component", 1)
+	redis := container(t, cluster.manager, domain, "/redis", "service", 1)
+	for _, probe := range []struct {
+		node node
+		task string
+	}{{worker, root}, {peer, redis}} {
+		wait(t, time.Minute, func() (string, error) {
+			return command(10*time.Second, "docker", "-H", probe.node.endpoint, "exec", probe.task, "sh", "-c",
+				`test ! -e /overlay/discovery-endpoint &&
+				 test ! -S /run/microstacks-host/discovery.sock &&
+				 test -z "${MICROSTACKS_DISCOVERY_ENDPOINT+x}" &&
+				 nslookup -type=A example.com.`)
+		})
+	}
+	logs := dock(t, time.Minute, "-H", cluster.manager, "logs", "microstacks-host-overlay")
+	if got := strings.Count(logs, "Manager DNS forwarded example.com."); got < 2 {
+		t.Fatalf("expected manager Overlay to forward regular DNS for both workers; forwarded %d queries", got)
+	}
 	wait(t, time.Minute, func() (string, error) {
 		out, err := command(10*time.Second, "docker", "-H", worker.endpoint, "exec", root, "sh", "-c",
-			`test ! -S /run/microstacks-host/discovery.sock && printf 'PING\r\n' | nc -w 3 127.0.0.1 6379`)
+			`test ! -S /run/microstacks-host/discovery.sock &&
+			 test -z "${MICROSTACKS_DISCOVERY_ENDPOINT+x}" &&
+			 printf 'PING\r\n' | nc -w 3 127.0.0.1 6379`)
 		if err != nil || !strings.Contains(out, "+PONG") {
 			return out, fmt.Errorf("Redis on the other worker did not answer through manager DNS: %v", err)
 		}
@@ -482,7 +501,8 @@ func discoveryWithoutRouter(t *testing.T, binary string, environment []string, c
 		"service", "inspect", "-f", "{{.Spec.Mode.Replicated.Replicas}}", router)); replicas != "0" {
 		t.Fatalf("router ran during discovery: replicas=%s", replicas)
 	}
-	t.Log("Redis returned PONG across two workers with the router staged, no discovery socket, and no worker access to the manager API for discovery")
+	run.expect(t, time.Minute, "diff", domain)
+	t.Log("Both workers resolved external DNS through the manager, and Redis returned PONG with the router stopped and no discovery file or socket")
 }
 
 func build(t *testing.T) string {
