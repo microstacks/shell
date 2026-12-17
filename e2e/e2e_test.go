@@ -312,6 +312,9 @@ func TestMultiNodePlacement(t *testing.T) {
 	t.Run("WorkerToWorker", func(t *testing.T) {
 		peers(t, binary, environment, cluster)
 	})
+	t.Run("WorkerDiscoveryWithoutRouter", func(t *testing.T) {
+		discoveryWithoutRouter(t, binary, environment, cluster)
+	})
 	t.Run("MapsOnEachWorker", func(t *testing.T) {
 		workers(t, binary, environment, cluster)
 	})
@@ -440,8 +443,53 @@ func peers(t *testing.T, binary string, environment []string, cluster testbed) {
 	})
 }
 
+func discoveryWithoutRouter(t *testing.T, binary string, environment []string, cluster testbed) {
+	t.Helper()
+	// Make the worker agents' old manager API path unusable. The manager
+	// Overlay itself is configured with its own local Docker socket.
+	environment = append(append([]string(nil), environment...), "MICROSTACKS_SWARM_ENDPOINT=tcp://127.0.0.1:1")
+	current := example(t, binary, environment, "manager-dns")
+	defer current.cleanup()
+	run, domain := current.run, current.domain
+	worker, peer := cluster.workers[0], cluster.workers[1]
+	run.expect(t, time.Minute, "map", "caddy:2", current.control)
+	run.expect(t, time.Minute, "mount", "alpine:3.22", current.control+"/", "--", "sleep", "infinity")
+	run.expect(t, time.Minute, "import", "redis:alpine", current.control+"/redis")
+	current.stage()
+	run.expect(t, 5*time.Minute, "snap", domain+"/1", worker.name)
+	run.expect(t, 5*time.Minute, "snap", domain+"/redis/1", peer.name)
+
+	listing := waitRunning(t, run, domain, 2)
+	if !line(listing, domain+"/1", worker.name) || !line(listing, domain+"/redis/1", peer.name) {
+		t.Fatalf("expected app and Redis on separate workers:\n%s", listing)
+	}
+	root := container(t, cluster.manager, domain, "/", "component", 1)
+	wait(t, time.Minute, func() (string, error) {
+		out, err := command(10*time.Second, "docker", "-H", worker.endpoint, "exec", root, "sh", "-c",
+			`test ! -S /run/microstacks-host/discovery.sock && printf 'PING\r\n' | nc -w 3 127.0.0.1 6379`)
+		if err != nil || !strings.Contains(out, "+PONG") {
+			return out, fmt.Errorf("Redis on the other worker did not answer through manager DNS: %v", err)
+		}
+		return out, nil
+	})
+	router := strings.TrimSpace(dock(t, time.Minute, "-H", cluster.manager, "service", "ls", "-q",
+		"--filter", "label=com.microstacks.vector.map="+domain,
+		"--filter", "label=com.microstacks.block.path="+domain))
+	if router == "" {
+		t.Fatal("staged router was not found")
+	}
+	if replicas := strings.TrimSpace(dock(t, time.Minute, "-H", cluster.manager,
+		"service", "inspect", "-f", "{{.Spec.Mode.Replicated.Replicas}}", router)); replicas != "0" {
+		t.Fatalf("router ran during discovery: replicas=%s", replicas)
+	}
+	t.Log("Redis returned PONG across two workers with the router staged, no discovery socket, and no worker access to the manager API for discovery")
+}
+
 func build(t *testing.T) string {
 	t.Helper()
+	if binary := strings.TrimSpace(os.Getenv("MICROSTACKS_E2E_STACK_BIN")); binary != "" {
+		return binary
+	}
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
