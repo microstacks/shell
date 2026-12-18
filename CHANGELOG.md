@@ -5,6 +5,11 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.6.1-alpha
+
+- Fix fresh Linux installs that could fail before Docker finishes creating
+  the Swarm gateway bridge (`docker_gwbridge`).
+
 ## 0.6.0-alpha
 
 - Resolve dependencies through Manager Overlay without a running router or a
