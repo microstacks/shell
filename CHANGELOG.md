@@ -5,6 +5,16 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.6.0-alpha
+
+- Resolve dependencies through Manager Overlay without a running router or a
+  discovery socket. Workers can follow a private manager hostname when its
+  IP address changes.
+- Let the parent Overlay choose among scaled HTTP instances while keeping
+  direct access to each instance.
+- Remove the host runtime-directory mount from Linux and macOS vectors and
+  host Overlay.
+
 ## 0.5.0-alpha
 
 - Use reverse SSH for both direct dependencies and explicit links, so multiple
