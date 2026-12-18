@@ -9,8 +9,15 @@
 set -eu
 work=$(mktemp -d)
 export MICROSTACKS_TEST_DOCKER_LOG=$work/docker.log
-trap 'result=$?; if [ "$result" != 0 ]; then tail -n 30 "$MICROSTACKS_TEST_DOCKER_LOG" 2>/dev/null || true; docker logs --tail 50 microstacks-host-overlay 2>/dev/null || true; fi' EXIT
+export MICROSTACKS_TEST_BRIDGE_LOG=$work/bridge.log
+trap 'result=$?; if [ "$result" != 0 ]; then tail -n 30 "$MICROSTACKS_TEST_DOCKER_LOG" 2>/dev/null || true; cat "$MICROSTACKS_TEST_BRIDGE_LOG" 2>/dev/null || true; docker logs --tail 50 microstacks-host-overlay 2>/dev/null || true; fi' EXIT
 export MICROSTACKS_RELEASE_DIR=/release
+if [ "${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" = 1 ]; then
+	[ "${MICROSTACKS_TEST_ENGINE:-nested}" = nested ] && [ -x /release/slowbridge ] || {
+		echo 'The delayed gateway test requires the nested daemon and /release/slowbridge.' >&2
+		exit 1
+	}
+fi
 if [ "${MICROSTACKS_TEST_ENGINE:-nested}" = nested ]; then
 	sh /source/tests/linux-systemctl.sh 'enable' '--now' 'docker.service'
 else
@@ -35,7 +42,14 @@ if [ "${MICROSTACKS_TEST_RESOLVED:-no}" = yes ]; then
 	set --
 fi
 
+if [ "${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" = 1 ]; then
+	test "$(docker info --format '{{.Swarm.LocalNodeState}}')" = inactive
+fi
 sh /source/install.sh "$@"
+if [ "${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" = 1 ]; then
+	grep -Fq 'injected missing docker_gwbridge' "$MICROSTACKS_TEST_BRIDGE_LOG"
+	grep -Fq 'forwarded docker_gwbridge retry' "$MICROSTACKS_TEST_BRIDGE_LOG"
+fi
 node=$(docker info --format '{{.Swarm.NodeID}}')
 agent=$(docker inspect --format '{{.Id}}' microstacks-host-overlay)
 sh /source/install.sh "$@"
@@ -45,6 +59,10 @@ stack info
 if ss -lntH '( sport = :2375 )' | grep -q .; then
 	echo 'An unexpected Docker TCP API is listening on port 2375' >&2
 	exit 1
+fi
+if [ "${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" = 1 ]; then
+	printf 'Fresh Linux install recovered from a missing Swarm gateway bridge and reinstalled cleanly.\n'
+	exit 0
 fi
 
 if [ "$#" -gt 0 ]; then

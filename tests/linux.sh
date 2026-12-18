@@ -10,7 +10,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 assets=${MICROSTACKS_RELEASE_DIR:?set MICROSTACKS_RELEASE_DIR to the Linux binaries and checksums}
 assets=$(CDPATH= cd -- "$assets" && pwd -P)
 platform=${MICROSTACKS_TEST_PLATFORM:-$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')}
-image=${MICROSTACKS_OVERLAY_IMAGE:-microstacks/overlay:alpha}
+image=${MICROSTACKS_OVERLAY_IMAGE:-}
 if [ "$#" -eq 0 ]; then
 	set -- ubuntu debian fedora rocky opensuse arch alpine
 fi
@@ -21,6 +21,7 @@ for distro do
 	stage=nested
 	case "$distro" in
 		ubuntu) base=ubuntu:24.04; resolved=yes ;;
+		ubuntu-external-dns) base=ubuntu:24.04 ;;
 		ubuntu-packages) base=ubuntu:24.04; resolved=yes; stage=packages ;;
 		debian) base=debian:13-slim ;;
 		fedora) base=fedora:43 ;;
@@ -37,6 +38,7 @@ for distro do
 		-f "$root/tests/linux.Dockerfile" -t "$tag" "$root/tests" &&
 		docker run --rm --privileged --platform "$target" \
 			-e MICROSTACKS_OVERLAY_IMAGE="$image" \
+			-e MICROSTACKS_TEST_DELAY_GWBRIDGE="${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" \
 			-e MICROSTACKS_TEST_RESOLVED="$resolved" \
 			-e MICROSTACKS_TEST_ENGINE="$stage" \
 			-v "$root:/source:ro" -v "$assets:/release:ro" \

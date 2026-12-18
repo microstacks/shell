@@ -11,7 +11,12 @@ unit=/etc/systemd/system/microstacks-dns.service
 case "$*" in
 	'is-active --quiet systemd-resolved.service') resolvectl status >/dev/null ;;
 	'enable --now docker.service')
-		dockerd --host=unix:///var/run/docker.sock --storage-driver=vfs \
+		socket=/var/run/docker.sock
+		if [ "${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" = 1 ]; then
+			socket=${MICROSTACKS_TEST_DOCKER_LOG%/*}/docker.sock
+			/release/slowbridge /var/run/docker.sock "$socket" > "$MICROSTACKS_TEST_BRIDGE_LOG" 2>&1 &
+		fi
+		dockerd --host="unix://$socket" --storage-driver=vfs \
 			--exec-opt native.cgroupdriver=cgroupfs > "$MICROSTACKS_TEST_DOCKER_LOG" 2>&1 &
 		attempts=40
 		until docker info >/dev/null 2>&1; do

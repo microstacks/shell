@@ -31,3 +31,13 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: sh tests/installer.sh
+      - name: Smoke test a fresh Linux install with a delayed Swarm bridge
+        timeout-minutes: 15
+        run: |
+          assets=$(mktemp -d)
+          trap 'rm -rf "$assets"' EXIT
+          binary="stack-linux-$(go env GOARCH)"
+          CGO_ENABLED=0 go build -trimpath -o "$assets/$binary" .
+          CGO_ENABLED=0 go build -trimpath -o "$assets/slowbridge" ./tests/fixtures/slowbridge
+          (cd "$assets" && sha256sum "$binary" > "$binary.sha256")
+          MICROSTACKS_RELEASE_DIR="$assets" MICROSTACKS_TEST_DELAY_GWBRIDGE=1 sh tests/linux.sh ubuntu-external-dns
