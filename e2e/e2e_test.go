@@ -206,6 +206,14 @@ func routes(t *testing.T, binary string, environment []string, cluster testbed) 
 	steps.step("Stable route reaches component vector two", func(t *testing.T) { edgeRequest(t, cluster.managerName, domain, address, "/api/check", "api-2 /check") })
 	steps.step("Root reaches component vector one", func(t *testing.T) { request(t, cluster.manager, root, "/api/check", "api-1 /check") })
 	steps.step("Root reaches component vector two", func(t *testing.T) { request(t, cluster.manager, root, "/api/check", "api-2 /check") })
+	steps.step("Direct instance listener stays on component vector two", func(t *testing.T) {
+		for range 3 {
+			out := dock(t, 15*time.Second, "-H", cluster.manager, "exec", root, "wget", "-qO-", "-T", "5", "http://127.0.0.2/api/check")
+			if strings.TrimSpace(out) != "api-2 /check" {
+				t.Fatalf("direct instance listener served %q, want api-2 /check", out)
+			}
+		}
+	})
 	seen := ""
 	for attempt := 0; attempt < 60; attempt++ {
 		output, _ := command(15*time.Second, "docker", "-H", cluster.manager, "exec", root, "sh", "-c", probe("/api/check"))
