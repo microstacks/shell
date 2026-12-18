@@ -321,10 +321,18 @@ func TestMultiNodePlacement(t *testing.T) {
 		peers(t, binary, environment, cluster)
 	})
 	t.Run("WorkerDiscoveryWithoutRouter", func(t *testing.T) {
-		discoveryWithoutRouter(t, binary, environment, cluster)
+		discoveryWithoutRouter(t, binary, environment, cluster, false)
 	})
 	t.Run("MapsOnEachWorker", func(t *testing.T) {
 		workers(t, binary, environment, cluster)
+	})
+	t.Run("WorkerHostnameDiscoveryWithoutRouter", func(t *testing.T) {
+		support := dock(t, time.Minute, "image", "inspect", "--format",
+			`{{index .Config.Labels "com.microstacks.overlay.manager-dns-name"}}`, image)
+		if strings.TrimSpace(support) != "true" {
+			t.Skip("Overlay image does not support manager DNS hostnames")
+		}
+		discoveryWithoutRouter(t, binary, environment, cluster, true)
 	})
 }
 
@@ -451,11 +459,16 @@ func peers(t *testing.T, binary string, environment []string, cluster testbed) {
 	})
 }
 
-func discoveryWithoutRouter(t *testing.T, binary string, environment []string, cluster testbed) {
+func discoveryWithoutRouter(t *testing.T, binary string, environment []string, cluster testbed, hostname bool) {
 	t.Helper()
 	// Make the worker agents' old manager API path unusable. The manager
 	// Overlay itself is configured with its own local Docker socket.
 	environment = append(append([]string(nil), environment...), "MICROSTACKS_SWARM_ENDPOINT=tcp://127.0.0.1:1")
+	original := environment
+	if hostname {
+		environment = append(environment, "MICROSTACKS_MANAGER_DNS="+cluster.managerName+".test",
+			"MICROSTACKS_MANAGER_DNS_BOOTSTRAP=127.0.0.11")
+	}
 	current := example(t, binary, environment, "manager-dns")
 	defer current.cleanup()
 	run, domain := current.run, current.domain
@@ -465,7 +478,9 @@ func discoveryWithoutRouter(t *testing.T, binary string, environment []string, c
 	run.expect(t, time.Minute, "import", "redis:alpine", current.control+"/redis")
 	current.stage()
 	run.expect(t, 5*time.Minute, "snap", domain+"/1", worker.name)
-	run.expect(t, 5*time.Minute, "snap", domain+"/redis/1", peer.name)
+	next := run
+	next.environment = original
+	next.expect(t, 5*time.Minute, "snap", domain+"/redis/1", peer.name)
 
 	listing := waitRunning(t, run, domain, 2)
 	if !line(listing, domain+"/1", worker.name) || !line(listing, domain+"/redis/1", peer.name) {
@@ -477,15 +492,27 @@ func discoveryWithoutRouter(t *testing.T, binary string, environment []string, c
 		node node
 		task string
 	}{{worker, root}, {peer, redis}} {
+		if hostname {
+			gateway := strings.TrimSpace(dock(t, time.Minute, "-H", probe.node.endpoint, "network", "inspect", "-f",
+				"{{range .IPAM.Config}}{{.Gateway}}{{end}}", "docker_gwbridge"))
+			actual := strings.TrimSpace(dock(t, time.Minute, "-H", probe.node.endpoint, "exec", probe.task, "printenv", "DNS"))
+			if actual != gateway {
+				t.Fatalf("vector DNS on %s = %q, want its local bridge gateway %q", probe.node.name, actual, gateway)
+			}
+		}
 		wait(t, time.Minute, func() (string, error) {
 			return command(10*time.Second, "docker", "-H", probe.node.endpoint, "exec", probe.task, "sh", "-c",
 				`test ! -e /overlay/discovery-endpoint &&
-				 test ! -S /run/microstacks-host/discovery.sock &&
+				 test ! -e /run/microstacks-host &&
 				 test -z "${MICROSTACKS_DISCOVERY_ENDPOINT+x}" &&
 				 nslookup -type=A example.com.`)
 		})
 	}
 	logs := dock(t, time.Minute, "-H", cluster.manager, "logs", "microstacks-host-overlay")
+	mounts := dock(t, time.Minute, "-H", cluster.manager, "inspect", "--format", "{{range .Mounts}}{{println .Source}}{{end}}", "microstacks-host-overlay")
+	if strings.Contains(mounts, "/run/microstacks") {
+		t.Fatalf("manager Overlay still bind-mounts host runtime state:\n%s", mounts)
+	}
 	if got := strings.Count(logs, "Manager DNS forwarded example.com."); got < 2 {
 		t.Fatalf("expected manager Overlay to forward regular DNS for both workers; forwarded %d queries", got)
 	}
@@ -497,7 +524,7 @@ func discoveryWithoutRouter(t *testing.T, binary string, environment []string, c
 	}
 	wait(t, time.Minute, func() (string, error) {
 		out, err := command(10*time.Second, "docker", "-H", worker.endpoint, "exec", root, "sh", "-c",
-			`test ! -S /run/microstacks-host/discovery.sock &&
+			`test ! -e /run/microstacks-host &&
 			 test -z "${MICROSTACKS_DISCOVERY_ENDPOINT+x}" &&
 			 printf 'PING\r\n' | nc -w 3 127.0.0.1 6379`)
 		if err != nil || !strings.Contains(out, "+PONG") {
@@ -727,7 +754,7 @@ func provision(t *testing.T, image string, roles ...string) testbed {
 	for _, name := range names {
 		dock(t, 5*time.Minute,
 			"run", "-d", "--privileged", "--name", name, "--hostname", name,
-			"--network", network, "-e", "DOCKER_TLS_CERTDIR=", "-p", "127.0.0.1::2375",
+			"--network", network, "--network-alias", name+".test", "-e", "DOCKER_TLS_CERTDIR=", "-p", "127.0.0.1::2375",
 			dind, "--host=tcp://0.0.0.0:2375", "--host=unix:///var/run/docker.sock",
 		)
 		nodes = append(nodes, node{name: name, endpoint: endpoint(t, name)})

@@ -109,6 +109,19 @@ The [WordPress guide](examples/wordpress/README.md) also shows how to deploy
 the same Block Stack directly from GitHub and
 [place WordPress and MySQL on separate Swarm nodes](examples/wordpress/README.md#deploy-on-multiple-nodes).
 
+## Manager DNS
+
+For a multi-node Swarm, set `MICROSTACKS_MANAGER_DNS` to a private DNS name
+when deploying or snapping a Vector Map. The name must resolve to a private
+IPv4 address reachable from every worker. Workers use their host resolver to
+look up the name; set `MICROSTACKS_MANAGER_DNS_BOOTSTRAP` to an independent
+resolver's IP if the host resolver can't resolve it without Manager Overlay.
+Hostname mode requires an Overlay image that supports it.
+
+Vectors placed in hostname mode keep their node-local resolver when the
+manager's DNS record changes. This does not change Swarm's advertised
+manager address or migrate existing vectors configured with the old resolver.
+
 ## More Examples
 
 Deploy these examples directly from GitHub. The linked guides show how each
