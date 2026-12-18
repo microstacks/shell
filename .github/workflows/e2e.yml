@@ -82,7 +82,7 @@ jobs:
       MICROSTACKS_E2E_STACKHUB_URL: stackhub.cloud/athakwani/wordpress
       MICROSTACKS_E2E_STACKHUB_SOURCE: 'https://github.com/microstacks/wordpress?ref=024bb6bac6524ec8ebb886251314ae52257dc263'
       MICROSTACKS_E2E_DIND_IMAGE: docker@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
-      MICROSTACKS_E2E_OVERLAY_IMAGE: ${{ inputs.overlay-image || 'microstacks/overlay@sha256:94a1e4094b44b918644f8fe00d7f762b9777ea3eb3f21e0e1d7c1d44a09020c5' }}
+      MICROSTACKS_E2E_OVERLAY_IMAGE: ${{ inputs.overlay-image || 'microstacks/overlay@sha256:8156e4fbedee6960fc9aae62e952d2b540e692f2be056a1692b3409f5fed7f12' }}
     steps:
       - name: Free space on the disposable hosted runner
         if: runner.environment == 'github-hosted'

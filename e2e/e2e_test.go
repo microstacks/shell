@@ -481,6 +481,12 @@ func discoveryWithoutRouter(t *testing.T, binary string, environment []string, c
 	if got := strings.Count(logs, "Manager DNS forwarded example.com."); got < 2 {
 		t.Fatalf("expected manager Overlay to forward regular DNS for both workers; forwarded %d queries", got)
 	}
+	for _, server := range []string{"127.0.0.1", "127.0.6.53"} {
+		out := dock(t, time.Minute, "exec", cluster.managerName, "nslookup", "-type=A", "2.localhost.", server)
+		if !strings.Contains(out, "127.0.0.2") {
+			t.Fatalf("manager DNS did not answer on the edge address %s:\n%s", server, out)
+		}
+	}
 	wait(t, time.Minute, func() (string, error) {
 		out, err := command(10*time.Second, "docker", "-H", worker.endpoint, "exec", root, "sh", "-c",
 			`test ! -S /run/microstacks-host/discovery.sock &&
