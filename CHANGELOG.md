@@ -5,6 +5,15 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.7.0-alpha
+
+- Set up a local HTTPS certificate for Microstacks Sandbox on macOS. The
+  installer continues if certificate approval is declined.
+- Keep the wildcard certificate and private key in a read-only volume
+  mounted by HTTPS routers, separate from the shared Overlay files.
+- Pull the digest-pinned macOS Sandbox from Docker Hub by default.
+  Make the shared Overlay volume read-only for deployed blocks.
+
 ## 0.6.1-alpha
 
 - Fix fresh Linux installs that could fail before Docker finishes creating

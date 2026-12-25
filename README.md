@@ -42,6 +42,22 @@ Install the published alpha:
 curl -sSL https://install.microstacks.com | sh
 ```
 
+On macOS, the installer creates a private certificate authority for Microstacks
+Sandbox. macOS may prompt separately to approve it for HTTPS. The installer
+still finishes if approval is declined; stacks that require trusted HTTPS
+will not work until the certificate is approved. To skip approval entirely, pass
+`--without-local-ca` to the installer.
+
+The CA signing key stays on the Mac. The wildcard server certificate, its key,
+and the Caddyfile are in the `microstacks-local-tls` volume. HTTPS routers mount
+that volume read-only, and HTTP-only routers are unchanged. Try the
+[local HTTPS example](examples/local-https) from a checkout of this repository:
+
+```sh
+stack deploy "$PWD/examples/local-https" local-https.microstacks.local
+curl -f https://local-https.microstacks.local/
+```
+
 For source development:
 
 ```sh

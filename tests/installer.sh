@@ -15,6 +15,7 @@ mkdir -p "$work/bin" "$work/assets" "$work/resolver" "$work/LaunchDaemons"
 # Redirect macOS system paths into this disposable fixture.
 sed -e "s|/usr/local/libexec/microstacks-alpha-dev|$work/runtime|g" \
 	-e "s|/etc/resolver|$work/resolver|g" -e "s|/Library/LaunchDaemons|$work/LaunchDaemons|g" \
+	-e 's|/usr/bin/security|security|g' \
 	"$root/install.sh" > "$work/install.sh"
 
 cat > "$work/bin/stub" <<'SCRIPT'
@@ -28,9 +29,43 @@ case "${0##*/}" in
 		esac ;;
 	sysctl) printf '%s\n' "${fixture_silicon:-1}" ;;
 	file) printf '%s\n' "${fixture_format:-Mach-O 64-bit executable arm64}" ;;
-	stat) printf '%s\n' 0 ;;
+	stat)
+		case "$2" in
+			%u:%Lp) if [ -d "$3" ]; then printf '0:700\n'; else printf '0:600\n'; fi ;;
+			*) printf '0\n' ;;
+		esac ;;
 	id) printf '%s\n' 12345 ;;
-	sudo) exec "$@" ;;
+	sudo)
+		if [ "$1" = -v ]; then
+			printf 'Password:\n' >&2
+			[ "${fixture_sudo_denied:-no}" = no ]
+		else
+			exec "$@"
+		fi ;;
+	security)
+		case "$1" in
+			find-certificate) test -f "$work/trusted-ca" && cat "$work/trusted-ca" ;;
+			verify-cert)
+				test "$2 $3 $4 $5 $6 $7 $8 $9 ${10}" = '-q -L -p ssl -k /Library/Keychains/System.keychain -n sandbox-check.microstacks.local -c'
+				test "${11}" = "$work/runtime/local-ca/wildcard.crt"
+				test -f "$work/approved-ca" ;;
+			add-trusted-cert)
+				test "$2 $3 $4 $5 $6 $7 $8" = '-d -r trustRoot -p ssl -k /Library/Keychains/System.keychain'
+				test "$9" = "$work/runtime/local-ca/root.crt"
+				printf 'fixture: Keychain authorization\n' >&2
+				printf 'SHA-256 hash: %s\n' "$(sed -n 's/^sha256=//p' "$work/runtime/local-ca.receipt")" > "$work/trusted-ca"
+				if [ "${fixture_keychain_interrupted:-no}" = yes ]; then
+					kill -INT "$PPID"
+					exit 130
+				fi
+				if [ "${fixture_keychain_denied:-no}" = yes ]; then
+					printf 'SecTrustSettingsSetTrustSettings: The authorization was canceled by the user.\n' >&2
+					exit 1
+				fi
+				: > "$work/approved-ca"
+				printf 'trust-local-ca\n' >> "$work/events" ;;
+			*) exit 1 ;;
+		esac ;;
 	launchctl)
 		case "$1" in
 			print) test -f "$work/loaded" && test -f "$work/runtime/runtime.receipt" ;;
@@ -41,7 +76,9 @@ case "${0##*/}" in
 				test -x "$work/runtime/bin/launch"
 				grep -q '<key>RunAtLoad</key><true/>' "$3"
 				grep -q '<key>KeepAlive</key><true/>' "$3"
-				grep -q 'stackhub-tunnel --target "\$guest:1983"' "$3"
+				grep -Fxq 'relay_command=relay' "$3"
+				grep -Fq 'relay_command=stackhub-tunnel' "$3"
+				grep -Fq '"$1/bin/runtime" "$relay_command" --target "$guest:1983" &' "$3"
 				printf 'launch\n' >> "$work/events"
 				: > "$work/loaded" ;;
 			*) exit 1 ;;
@@ -74,7 +111,7 @@ case "${0##*/}" in
 				printf 'blob\n' >> "$work/registry"
 				test "${fixture_download_error:-no}" = no
 				cp "$work/assets/microstacks-runtime-darwin-arm64.tar.gz" "$destination" ;;
-			"https://fixture.example/releases/${fixture_release:-v0.6.1-alpha}/"*)
+			"https://fixture.example/releases/${fixture_release:-v0.7.0-alpha}/"*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
@@ -103,7 +140,7 @@ case "${0##*/}" in
 esac
 SCRIPT
 chmod +x "$work/bin/stub"
-for command in uname sysctl file stat id sudo curl plutil dig install sleep launchctl; do
+for command in uname sysctl file stat id sudo curl plutil dig install sleep launchctl security; do
 	ln -s stub "$work/bin/$command"
 done
 
@@ -131,6 +168,36 @@ cat > "$work/payload/bin/launch" <<'SCRIPT'
 #!/bin/sh
 set -eu
 printf 'launch\n' >> "$work/events"
+SCRIPT
+cat > "$work/payload/bin/docker" <<'SCRIPT'
+#!/bin/sh
+set -eu
+test "$1 $2" = '-H tcp://127.0.6.7:1983'
+shift 2
+case "$1" in
+	image)
+		test "$2 $3 $4 $5" = 'inspect --format {{.Id}} microstacks/init:latest'
+		test -f "$work/guest-helper-loads"
+		printf '%s\n' 'sha256:6c89459053bc571605a92457dc374e4b472f5dfaeb630142c3a44dd69334c749' ;;
+	load)
+		test "$2 $3 $4" = "--quiet --input $work/runtime/boot/images.tar"
+		test -s "$4"
+		printf 'load\n' >> "$work/guest-helper-loads" ;;
+	run)
+		test -f "$work/guest-helper-loads"
+		case "$*" in
+			*'--network none '*',source=microstacks-local-tls,target=/tls,volume-nocopy '*'/bin/sh sha256:'*' -ec '*)
+				mkdir -p "$work/guest-tls" ;;
+			*) exit 1 ;;
+		esac
+		for script do :; done
+		# The mock runs container scripts with the macOS mv, which lacks -T.
+		script=$(printf '%s' "$script" | sed \
+			-e "s|destination=/tls$|destination=$work/guest-tls|" \
+			-e 's|mv -fT |mv -f |g' -e 's|mv -T |mv |g')
+		exec /bin/sh -ec "$script" ;;
+	*) exit 1 ;;
+esac
 SCRIPT
 
 pack() {
@@ -164,6 +231,7 @@ run() (
 (run Linux yes --cli-only)
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test ! -e "$work/resolver/microstacks.local"
+test ! -e "$work/trusted-ca"
 
 : > "$work/events"
 (fixture_release=v0.1.0-alpha.1 run Linux yes --cli-only)
@@ -174,7 +242,24 @@ test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 
 : > "$work/events"
-(fixture_machine=x86_64 run Darwin yes)
+if (fixture_sudo_denied=yes run Darwin yes --without-local-ca); then
+	echo 'installer continued without administrator approval' >&2
+	exit 1
+fi
+grep -Fq 'administrator access was not granted; no changes were made' "$work/output"
+test ! -e "$work/runtime" && test ! -s "$work/events"
+test ! -s "$work/registry"
+if grep -Fq 'Verifying stack-darwin-arm64' "$work/output"; then exit 1; fi
+: > "$work/registry"
+mkdir "$work/cli-assets"
+cp "$work/assets/stack-darwin-arm64" "$work/assets/stack-darwin-arm64.sha256" "$work/cli-assets/"
+(fixture_machine=x86_64 fixture_assets="$work/cli-assets" run Darwin yes --without-local-ca)
+test "$(grep -E '^Administrator access|^Password:$|^Verifying stack-darwin-arm64|^Pulling from microstacks/sandbox$|^Starting the Microstacks' "$work/output")" = 'Administrator access is required to set up and run the Microstacks Sandbox. Press Ctrl+C to cancel.
+Password:
+Verifying stack-darwin-arm64...
+Pulling from microstacks/sandbox
+Starting the Microstacks Sandbox...'
+if grep -Fq 'Verifying microstacks-runtime-' "$work/output"; then exit 1; fi
 layer=$(cut -c 1-12 "$work/assets/$bundle.sha256")
 test "$(grep -F -e 'Pulling from microstacks/sandbox' -e "$layer: " "$work/output")" = "Pulling from microstacks/sandbox
 $layer: Pulling fs layer
@@ -193,17 +278,87 @@ grep -qx 'microstacks-runtime-v1' "$work/runtime/runtime.receipt"
 test "$(cat "$work/registry")" = 'token
 manifest
 blob'
+test ! -e "$work/runtime/local-ca" && test ! -e "$work/trusted-ca"
+test ! -e "$work/guest-helper-loads"
+if grep -Fq 'Trust the self-signed Sandbox root certificate' "$work/output"; then exit 1; fi
+
+for result in denied interrupted; do
+	: > "$work/events"
+	if [ "$result" = denied ]; then
+		(fixture_keychain_denied=yes run Darwin yes)
+		test "$(grep -E '^(SecTrustSettingsSetTrustSettings:|Warning:)' "$work/output")" = 'SecTrustSettingsSetTrustSettings: The authorization was canceled by the user.
+Warning: Stacks that require HTTPS will not work.'
+	else
+		(fixture_keychain_interrupted=yes run Darwin yes)
+	fi
+	grep -Fxq 'Warning: Stacks that require HTTPS will not work.' "$work/output"
+	grep -Fq 'Microstacks is ready.' "$work/output"
+	cmp "$work/assets/stack-darwin-arm64" "$work/prefix/bin/stack"
+	test -f "$work/trusted-ca" && test ! -e "$work/approved-ca"
+	test -f "$work/runtime/local-ca.receipt"
+done
 
 : > "$work/events"
 : > "$work/registry"
 run Darwin yes
+if grep -Fq 'Warning: Stacks that require HTTPS' "$work/output"; then exit 1; fi
+if grep -Fq 'Use --without-local-ca' "$work/output"; then exit 1; fi
+test "$(grep -E '^(Administrator access|Enter your administrator password|Password:)' "$work/output")" = 'Administrator access is required to set up and run the Microstacks Sandbox. Press Ctrl+C to cancel.
+Password:'
+test "$(grep -E '^(Trust the self-signed Sandbox root certificate|Please enter your password|fixture: Keychain authorization)' "$work/output")" = 'Trust the self-signed Sandbox root certificate to enable local HTTPS.
+Please enter your password when prompted.
+fixture: Keychain authorization'
 test "$(cat "$work/events")" = 'manager
 dns
+install:local-ca.receipt
+trust-local-ca
 install:stack-darwin-arm64
 install:install.receipt'
 grep -qx 'resolver=managed' "$work/prefix/share/microstacks/install.receipt"
 test "$(cat "$work/registry")" = 'token
 manifest'
+ca=$work/runtime/local-ca
+test -f "$ca/root.key" && test -f "$ca/wildcard.key"
+test "$(cat "$work/guest-helper-loads")" = load
+tls=$work/guest-tls/local
+test "$(ls -A "$tls")" = 'Caddyfile
+wildcard.crt
+wildcard.key'
+cmp "$ca/wildcard.crt" "$tls/wildcard.crt"
+cmp "$ca/wildcard.key" "$tls/wildcard.key"
+test "$(ls -l "$tls/wildcard.key" | cut -c 1-10)" = -rw-------
+grep -Fq 'tls /run/microstacks/tls/local/wildcard.crt /run/microstacks/tls/local/wildcard.key' "$tls/Caddyfile"
+test "$(ls -ld "$ca" | cut -c 1-10)" = drwx------
+test "$(ls -l "$ca/root.key" | cut -c 1-10)" = -rw-------
+test "$(ls -l "$ca/wildcard.key" | cut -c 1-10)" = -rw-------
+/usr/bin/openssl verify -CAfile "$ca/root.crt" -purpose sslserver "$ca/wildcard.crt"
+/usr/bin/openssl x509 -in "$ca/wildcard.crt" -noout -text | grep -Eq '^[[:space:]]+DNS:\*\.microstacks\.local[[:space:]]*$'
+if openssl verify -help 2>&1 | grep -q -- '-verify_hostname'; then
+	for name in damail.microstacks.local inbox.microstacks.local; do
+		openssl verify -CAfile "$ca/root.crt" -purpose sslserver -verify_hostname "$name" "$ca/wildcard.crt"
+	done
+	if openssl verify -CAfile "$ca/root.crt" -verify_hostname damail.example.com "$ca/wildcard.crt" >/dev/null 2>&1; then
+		echo 'local certificate matched an unrelated hostname' >&2
+		exit 1
+	fi
+fi
+cp "$ca/wildcard.crt" "$work/first-wildcard.crt"
+cp "$tls/wildcard.key" "$work/first-wildcard.key"
+cp "$tls/Caddyfile" "$work/first-Caddyfile"
+cp "$work/runtime/local-ca.receipt" "$work/first-ca.receipt"
+: > "$work/events"
+# Reinstall over a TLS volume from the installer that used the Overlay certificate.
+sed 's|/run/microstacks/tls/local/wildcard\.crt|/overlay/microstacks-local.crt|' "$work/first-Caddyfile" > "$tls/Caddyfile"
+rm "$tls/wildcard.crt"
+run Darwin yes
+cmp -s "$ca/wildcard.crt" "$work/first-wildcard.crt"
+cmp -s "$work/first-wildcard.crt" "$tls/wildcard.crt"
+cmp -s "$work/first-wildcard.key" "$tls/wildcard.key"
+cmp -s "$work/first-Caddyfile" "$tls/Caddyfile"
+cmp -s "$work/runtime/local-ca.receipt" "$work/first-ca.receipt"
+if grep -q 'trust-local-ca' "$work/events"; then exit 1; fi
+if grep -Fq 'Trust the self-signed Sandbox root certificate' "$work/output"; then exit 1; fi
+test "$(cat "$work/guest-helper-loads")" = load
 
 : > "$work/events"
 : > "$work/registry"
@@ -344,6 +499,7 @@ pack
 : > "$work/events"
 : > "$work/registry"
 rm -f "$work/loaded" "$work/LaunchDaemons/com.microstacks.sandbox.plist"
+rm -rf "$work/guest-tls"
 (fixture_assets="$work/assets" run Darwin yes)
 test ! -s "$work/registry"
 test -x "$work/runtime/bin/launch"

@@ -54,6 +54,29 @@ remove() {
 	fi
 }
 
+untrust_sandbox_ca() {
+	ca_receipt=$runtime/local-ca.receipt
+	exists "$ca_receipt" || return 0
+	file "$ca_receipt" && [ "$(stat -f %u "$ca_receipt")" = 0 ] &&
+		grep -qx 'microstacks-local-ca-v1' "$ca_receipt" || fail "untrusted local CA receipt: $ca_receipt"
+	ca_hash=$(sed -n 's/^sha256=//p' "$ca_receipt")
+	case "$ca_hash" in *[!A-F0-9]*) fail "invalid local CA fingerprint" ;; esac
+	[ "${#ca_hash}" = 64 ] || fail "invalid local CA fingerprint length"
+	printf 'Remove Microstacks local CA trust (%s)\n' "$ca_hash"
+	[ "$dry" = no ] || return 0
+	keychain=/Library/Keychains/System.keychain
+	if ! /usr/bin/security find-certificate -a -Z "$keychain" 2>/dev/null | grep -Fxq "SHA-256 hash: $ca_hash"; then
+		return 0
+	fi
+	certificate=$runtime/local-ca/root.crt
+	fingerprint_line=$(sudo /usr/bin/openssl x509 -in "$certificate" -noout -sha256 -fingerprint) ||
+		fail "could not verify the recorded local CA certificate"
+	fingerprint=$(printf '%s' "${fingerprint_line#*=}" | tr -d ':' | tr 'a-f' 'A-F')
+	[ "$fingerprint" = "$ca_hash" ] || fail "local CA certificate does not match its receipt"
+	sudo /usr/bin/security remove-trusted-cert -d "$certificate" || fail "could not remove local CA trust"
+	sudo /usr/bin/security delete-certificate -Z "$ca_hash" "$keychain" || fail "could not remove the local CA certificate"
+}
+
 startup() {
 	exists "$plist" || return 0
 	file "$plist" && [ "$(stat -f %u "$plist")" = 0 ] &&
@@ -242,6 +265,7 @@ if [ "$installed" = yes ] || exists "$check"; then
 	route 192.168.64.3 52:54:00:44:00:01
 	if [ "$legacy" = yes ]; then route 192.168.64.4 52:54:00:44:00:02; fi
 fi
+if [ "$legacy" = no ] && [ "$installed" = yes ]; then untrust_sandbox_ca; fi
 if [ "$dns" = yes ] && resolver_matches; then
 	remove "$resolver"
 elif exists "$resolver"; then

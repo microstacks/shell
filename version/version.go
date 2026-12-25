@@ -9,7 +9,7 @@ package version
 import "strings"
 
 var (
-	Version = "0.6.1-alpha"
+	Version = "0.7.0-alpha"
 
 	// Build will be overwritten automatically by the build system
 	Build = ""

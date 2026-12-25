@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "type": "component",
+  "name": "local-https",
+  "path": "/",
+  "rank": 1,
+  "image": {"name": "nginx", "version": "alpine"},
+  "env": [{"key": "com.microstacks.block.bind", "value": "true"}],
+  "endpoints": [{"port": 80, "protocol": "tcp"}],
+  "mode": "relative",
+  "health": {"disabled": true}
+}
