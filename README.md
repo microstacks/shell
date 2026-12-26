@@ -65,6 +65,24 @@ go build -o build/stack .
 go test ./...
 ```
 
+## Block Links
+
+A `link` in a `.block` is relative to that manifest's directory. For
+example, `config/redis/.block` uses `"link": "../../redis"` to refer to
+`redis/.block` in the same stack. Point at `.stack` to link to its router
+instead of its root block. From the workspace, create a link by running:
+
+```sh
+stack import ./example/redis example/config/redis
+```
+
+Links to another stack must use a public GitHub or StackHub HTTPS URL.
+They reference the other stack's router and do not deploy it. Absolute
+paths, paths leaving the checkout, and legacy `stack-name/block` manifest
+references are not accepted. From inside a checkout, use `stack ls -r .` or
+`stack deploy . example.microstacks.local`. An explicit domain lets you deploy
+even when the directory name itself is not a valid DNS label.
+
 ## WordPress and MySQL
 
 In a fresh working directory, create a Caddy router, mount WordPress at the

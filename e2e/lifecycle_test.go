@@ -9,6 +9,7 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,12 +53,8 @@ func links(t *testing.T, binary string, environment []string) {
 	t.Helper()
 	current := example(t, binary, environment, "links")
 	run := current.run
-	workspace, err := filepath.EvalSymlinks(run.directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run.expect(t, time.Minute, "map", "redis:alpine", "provider")
-	run.expect(t, time.Minute, "import", "redis:alpine", "provider/")
+	run.expect(t, time.Minute, "map", "redis:alpine", "wordpress")
+	run.expect(t, time.Minute, "import", "redis:alpine", "wordpress/")
 	for _, consumer := range []string{"first", "second"} {
 		run.expect(t, time.Minute, "map", "caddy:2", consumer)
 		run.expect(t, time.Minute, "mount", "alpine:3.22", consumer+"/", "--", "sleep", "infinity")
@@ -65,12 +62,12 @@ func links(t *testing.T, binary string, environment []string) {
 
 	if !t.Run("RouterReferences", func(t *testing.T) {
 		for _, consumer := range []string{"first", "second"} {
-			run.expect(t, time.Minute, "import", "./provider", consumer+"/redis")
+			run.expect(t, time.Minute, "import", wordpressLink, consumer+"/provider")
 			listing := run.expect(t, time.Minute, "ls", "-r", consumer)
-			contains(t, listing, consumer+"/redis -> "+filepath.Join(workspace, "provider"))
+			contains(t, listing, consumer+"/provider -> "+wordpressLink)
 		}
-		run.reject(t, time.Minute, "import", "./provider/nested", "first/invalid")
-		run.reject(t, time.Minute, "rm", "-r", "provider")
+		run.reject(t, time.Minute, "import", "./wordpress/nested", "first/invalid")
+		run.reject(t, time.Minute, "import", "./wordpress", "first/invalid")
 	}) {
 		return
 	}
@@ -81,28 +78,45 @@ func links(t *testing.T, binary string, environment []string) {
 		listing := run.expect(t, time.Minute, "ps", "-r")
 		contains(t, listing, domain+"/1")
 		contains(t, listing, "unbound")
-		contains(t, listing, domain+"/redis")
-		if strings.Contains(listing, "provider") || strings.Contains(listing, domain+"/redis/1") {
+		contains(t, listing, domain+"/provider")
+		if strings.Contains(listing, domain+"/provider/1") {
 			t.Fatalf("staging materialized the separate provider:\n%s", listing)
 		}
 	})
-	t.Run("SharedDependency", func(t *testing.T) {
+	t.Run("RemovePublicLink", func(t *testing.T) {
 		run.reject(t, time.Minute, "rm", "-l", "first")
 		run.expect(t, time.Minute, "rm", "-r", "-l", "first")
-		run.expect(t, time.Minute, "inspect", "provider")
+		run.expect(t, time.Minute, "inspect", "wordpress")
 		run.expect(t, time.Minute, "rm", "-r", "-l", "second")
-		run.reject(t, time.Minute, "inspect", "provider")
+		run.expect(t, time.Minute, "inspect", "wordpress")
 	})
 	t.Run("SelfLink", func(t *testing.T) {
 		run.expect(t, time.Minute, "map", "caddy:2", "cycle")
 		run.expect(t, time.Minute, "mount", "alpine:3.22", "cycle/", "--", "sleep", "infinity")
 		run.expect(t, time.Minute, "import", "redis:alpine", "cycle/redis")
-		run.expect(t, time.Minute, "import", "cycle/redis", "cycle/redis/peer")
-		run.expect(t, time.Minute, "import", "cycle/redis", "cycle/redis")
-		contains(t, run.expect(t, time.Minute, "ls", "-r", "cycle"), "cycle/redis/peer -> cycle/redis")
+		run.expect(t, time.Minute, "import", "./cycle/redis", "cycle/redis/peer")
+		run.reject(t, time.Minute, "import", "cycle/redis", "cycle/redis")
+		run.expect(t, time.Minute, "import", "./cycle/redis", "cycle/redis")
+		contains(t, run.expect(t, time.Minute, "ls", "-r", "cycle"), "cycle/redis/peer -> ..")
+		folder := filepath.Join(run.directory, "cycle")
+		clone := filepath.Join(t.TempDir(), "renamed checkout")
+		for _, args := range [][]string{
+			{"init", "-q"}, {"add", "."},
+			{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false", "commit", "-qm", "fixture"},
+			{"clone", "-q", folder, clone},
+		} {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = folder
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		renamed := run
+		renamed.directory = clone
+		contains(t, renamed.expect(t, time.Minute, "ls", "-r", "."), "renamed checkout/redis/peer -> ..")
 		domain := "cycle-" + current.domain
 		t.Cleanup(func() { _, _ = run.execute(2*time.Minute, "kill", "-r", domain) })
-		run.expect(t, 3*time.Minute, "deploy", "--stage", "cycle", domain)
+		renamed.expect(t, 3*time.Minute, "deploy", "--stage", ".", domain)
 		listing := run.expect(t, time.Minute, "ps", "docker://"+domain+"/redis/peer")
 		contains(t, listing, domain+"/redis/peer -> "+domain+"/redis")
 		if strings.Contains(listing, "docker://") {

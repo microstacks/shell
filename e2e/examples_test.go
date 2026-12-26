@@ -84,7 +84,7 @@ func openwebui(t *testing.T, binary string, environment []string, cluster testbe
 		"ollama/ollama:0.32.5", current.control+"/qwen2.5-0.5b",
 		"--", "ollama", "pull", "qwen2.5:0.5b")
 	current.run.expect(t, time.Minute,
-		"import", current.control+"/ollama", current.control+"/qwen2.5-0.5b/ollama")
+		"import", "./"+current.control+"/ollama", current.control+"/qwen2.5-0.5b/ollama")
 	current.stage()
 	current.run.expect(t, 15*time.Minute, "snap", "-r", current.domain)
 	waitRunning(t, current.run, current.domain, 3)
@@ -137,7 +137,7 @@ func redisReplicaSet(t *testing.T, binary string, environment []string, cluster 
 	steps.command("Map Redis replica example router", "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	steps.command("Mount Redis replica example UI", "mount", "redis/redisinsight:3.8.0", current.control+"/")
 	steps.command("Import Redis replica example Redis", "import", "--env", "N=${INSTANCE#1}", "redis:8.8.1", current.control+"/redis", "--", "redis-server", "${N:+--replicaof}", "${N:+127.0.0.1}", "${N:+6379}")
-	steps.command("Link Redis replica example self", "import", current.control+"/redis", current.control+"/redis/redis")
+	steps.command("Link Redis replica example self", "import", "./"+current.control+"/redis", current.control+"/redis/redis")
 	current.stage()
 	steps.command("Scale Redis replica example instance 2", "scale", current.domain+"/redis")
 	steps.command("Scale Redis replica example instance 3", "scale", current.domain+"/redis")
@@ -173,7 +173,7 @@ func redisCluster(t *testing.T, binary string, environment []string, cluster tes
 	steps.command("Map Redis cluster example router", "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	steps.command("Mount Redis cluster example UI", "mount", "--env", "RI_REDIS_HOST=127.0.0.1", "--env", "RI_REDIS_PORT=6379", "redis/redisinsight:3.8.0", current.control+"/")
 	steps.command("Import Redis cluster example Redis", "import", "--endpoint", "16379/tcp", "redis:8.8.1", current.control+"/redis", "--", "redis-server", "--cluster-enabled", "yes", "--appendonly", "yes", "--cluster-announce-ip", "${BIND_ADDR}")
-	steps.command("Link Redis cluster example self", "import", current.control+"/redis", current.control+"/redis/redis")
+	steps.command("Link Redis cluster example self", "import", "./"+current.control+"/redis", current.control+"/redis/redis")
 	var endpoints []string
 	for index := 1; index <= 6; index++ {
 		endpoints = append(endpoints, fmt.Sprintf("127.0.0.%d:6379", index))
@@ -182,7 +182,7 @@ func redisCluster(t *testing.T, binary string, environment []string, cluster tes
 	config = append(config, endpoints...)
 	config = append(config, "--cluster-replicas", "1", "--cluster-yes")
 	steps.command("Mount Redis cluster example config", config...)
-	steps.command("Link Redis cluster example config to Redis", "import", current.control+"/redis", current.control+"/config/redis")
+	steps.command("Link Redis cluster example config to Redis", "import", "./"+current.control+"/redis", current.control+"/config/redis")
 	current.stage()
 	for index := 2; index <= 6; index++ {
 		steps.command(fmt.Sprintf("Scale Redis cluster example instance %d", index), "scale", current.domain+"/redis")
@@ -229,10 +229,10 @@ func mongoReplicaSet(t *testing.T, binary string, environment []string, cluster 
 	current.run.expect(t, time.Minute, "map", "caddy:2", current.control, "--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	current.run.expect(t, 5*time.Minute, "mount", "--require", "127.0.0.1:27017", "--env", "CW_MONGO_URI=mongodb://1.localhost:27017,2.localhost:27017,3.localhost:27017/?replicaSet=rs0", "haohanyang/compass-web", current.control+"/")
 	current.run.expect(t, 3*time.Minute, "import", mongoImage, current.control+"/mongo", "--", "mongod", "--replSet", "rs0", "--bind_ip", "${INSTANCE}.localhost", "--wiredTigerCacheSizeGB", "0.25")
-	current.run.expect(t, time.Minute, "import", current.control+"/mongo", current.control+"/mongo/mongo")
+	current.run.expect(t, time.Minute, "import", "./"+current.control+"/mongo", current.control+"/mongo/mongo")
 	const init = `rs.initiate({_id:"rs0",members:[{_id:0,host:"1.localhost:27017"},{_id:1,host:"2.localhost:27017"},{_id:2,host:"3.localhost:27017"}]});`
 	steps.command("Import Mongo replica example config", "import", "--no-restart", "--require", "127.0.0.1:27017,127.0.0.2:27017,127.0.0.3:27017", "alpine/mongosh:latest", current.control+"/config", "--", "mongosh", "--host", "1.localhost", "--quiet", "--eval", init)
-	steps.command("Link Mongo replica example config to MongoDB", "import", current.control+"/mongo", current.control+"/config/mongo")
+	steps.command("Link Mongo replica example config to MongoDB", "import", "./"+current.control+"/mongo", current.control+"/config/mongo")
 	current.stage()
 	current.run.expect(t, 2*time.Minute, "scale", current.domain+"/mongo")
 	current.run.expect(t, 2*time.Minute, "scale", current.domain+"/mongo")
@@ -290,10 +290,10 @@ func mongoCluster(t *testing.T, binary string, environment []string, cluster tes
 	current.run.expect(t, 3*time.Minute, "import", "--mask", "27017/tcp", "--endpoint", "27028/tcp", mongoImage, current.control+"/query/shard1", "--", "mongod", "--shardsvr", "--replSet", "shard1", "--bind_ip", "${INSTANCE}.localhost", "--port", "27028", "--wiredTigerCacheSizeGB", "0.25")
 	current.run.expect(t, 5*time.Minute, "import", "--no-restart", "--require", "127.0.0.1:27019,127.0.0.2:27019,127.0.0.3:27019", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "alpine/mongosh:latest", current.control+"/init", "--", "mongosh", "--nodb", "--quiet", "--eval", mongoInit())
 	current.run.expect(t, 5*time.Minute, "import", "--no-restart", "--require", "127.0.0.1:27017", "--require", "127.0.0.1:27018,127.0.0.2:27018", "--require", "127.0.0.1:27028,127.0.0.2:27028", "alpine/mongosh:latest", current.control+"/config", "--", "mongosh", "--host", "127.0.0.1:27017", "--quiet", "--eval", mongoConfig())
-	current.run.expect(t, time.Minute, "import", current.control+"/query", current.control+"/query/query", current.control+"/config/")
-	current.run.expect(t, time.Minute, "import", current.control+"/query/config", current.control+"/query/config/config", current.control+"/query/shard0/config", current.control+"/query/shard1/config", current.control+"/init/")
-	current.run.expect(t, time.Minute, "import", current.control+"/query/shard0", current.control+"/init/", current.control+"/config/", current.control+"/query/config/shard0", current.control+"/query/shard0/shard0")
-	current.run.expect(t, time.Minute, "import", current.control+"/query/shard1", current.control+"/init/", current.control+"/config/", current.control+"/query/config/shard1", current.control+"/query/shard1/shard1")
+	current.run.expect(t, time.Minute, "import", "./"+current.control+"/query", current.control+"/query/query", current.control+"/config/")
+	current.run.expect(t, time.Minute, "import", "./"+current.control+"/query/config", current.control+"/query/config/config", current.control+"/query/shard0/config", current.control+"/query/shard1/config", current.control+"/init/")
+	current.run.expect(t, time.Minute, "import", "./"+current.control+"/query/shard0", current.control+"/init/", current.control+"/config/", current.control+"/query/config/shard0", current.control+"/query/shard0/shard0")
+	current.run.expect(t, time.Minute, "import", "./"+current.control+"/query/shard1", current.control+"/init/", current.control+"/config/", current.control+"/query/config/shard1", current.control+"/query/shard1/shard1")
 	current.stage()
 	for index := 2; index <= 3; index++ {
 		current.run.expect(t, 2*time.Minute, "scale", current.domain+"/query/config")

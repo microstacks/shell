@@ -9,7 +9,6 @@ package initialize
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/microstacks/shell/source"
@@ -90,17 +89,14 @@ func action(context *cli.Context) error {
 		return err
 	}
 	reference = parsed.Value
-	if parsed.Type == source.Local || parsed.Type == source.Remote {
+	if parsed.Type == source.Local {
+		return fmt.Errorf("exposing another stack requires a public HTTPS URL")
+	}
+	if parsed.Type == source.Remote {
 		if len(trailing) > 0 {
 			return fmt.Errorf("trailing command cannot be used when exposing an existing Block Stack")
 		}
-		if parsed.Type == source.Local {
-			parsed, err = parsed.Rebase(h.Root, filepath.Join(h.Root, domain))
-			if err != nil {
-				return err
-			}
-		}
-		gateway, err := h.Lookup(parsed, filepath.Join(h.Root, domain))
+		gateway, err := h.Lookup(parsed)
 		if err != nil {
 			return err
 		}

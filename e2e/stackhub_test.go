@@ -15,6 +15,8 @@ import (
 	"time"
 )
 
+const wordpressLink = "https://github.com/microstacks/wordpress?ref=024bb6bac6524ec8ebb886251314ae52257dc263"
+
 func TestDirectGitHubDeployment(t *testing.T) {
 	if os.Getenv("MICROSTACKS_E2E") != "1" {
 		t.Skip("set MICROSTACKS_E2E=1 to deploy a public GitHub fixture")

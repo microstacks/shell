@@ -7,6 +7,9 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 ## 0.7.0-alpha
 
+- Store links within a stack as relative paths, so a clone can use any directory
+  name. Links to a different stack require a public GitHub or StackHub HTTPS URL.
+  Rewrite legacy stack-name and local cross-stack references before deploying.
 - Set up a local HTTPS certificate for Microstacks Sandbox on macOS. The
   installer continues if certificate approval is declined.
 - Keep the wildcard certificate and private key in a read-only volume

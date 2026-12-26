@@ -39,11 +39,11 @@ type row struct {
 	target  string
 }
 
-func describe(current block.Block, location string) row {
+func describe(current block.Block) row {
 	spec := current.Inspect()
 	target := ""
 	if spec.Link != nil {
-		target = reference(current, location)
+		target = reference(current)
 	}
 	return row{
 		kind:    blockType(spec.Type),
@@ -54,21 +54,10 @@ func describe(current block.Block, location string) row {
 	}
 }
 
-func reference(current block.Block, location string) string {
+func reference(current block.Block) string {
 	spec := current.Inspect()
 	if value := spec.Labels[source.Label]; value != "" {
-		input, err := source.Parse(value)
-		if err == nil {
-			switch input.Type {
-			case source.Local:
-				resolved, err := input.Location(location)
-				if err == nil {
-					return filepath.Clean(resolved)
-				}
-			case source.Remote:
-				return input.Value
-			}
-		}
+		return value
 	}
 	return address(spec.Link)
 }
@@ -142,8 +131,8 @@ func truncate(id string) string {
 	return id
 }
 
-func iterate(current block.Block, location string, recurse bool, rows *[]row) error {
-	*rows = append(*rows, describe(current, location))
+func iterate(current block.Block, recurse bool, rows *[]row) error {
+	*rows = append(*rows, describe(current))
 	if !recurse {
 		return nil
 	}
@@ -152,7 +141,7 @@ func iterate(current block.Block, location string, recurse bool, rows *[]row) er
 		return err
 	}
 	for _, child := range children {
-		if err := iterate(child, location, true, rows); err != nil {
+		if err := iterate(child, true, rows); err != nil {
 			return err
 		}
 	}
@@ -160,11 +149,7 @@ func iterate(current block.Block, location string, recurse bool, rows *[]row) er
 }
 
 func tree(registry *filesystem.Repository, current block.Block, recurse bool, rows *[]row) error {
-	stack, found := registry.Stacks[current.Domain()]
-	if !found {
-		return fmt.Errorf("block stack %s not found", current.Domain())
-	}
-	if err := iterate(current, stack.Location, recurse, rows); err != nil {
+	if err := iterate(current, recurse, rows); err != nil {
 		return err
 	}
 	if !recurse || current.Inspect().Type != block.GATEWAY || current.Inspect().Labels[block.LINK] != "" {
@@ -178,7 +163,7 @@ func tree(registry *filesystem.Repository, current block.Block, recurse bool, ro
 		return err
 	}
 	block.Dump(root)
-	return iterate(root, stack.Location, true, rows)
+	return iterate(root, true, rows)
 }
 
 func action(context *cli.Context) error {
@@ -193,6 +178,9 @@ func action(context *cli.Context) error {
 	if err != nil {
 		fmt.Printf("Unable to read Block Stacks: %v\n", err)
 		return err
+	}
+	if notation == "." || notation == "./" {
+		notation = filepath.Base(registry.Root)
 	}
 
 	if notation == "" {

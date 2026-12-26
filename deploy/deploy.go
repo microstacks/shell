@@ -91,7 +91,7 @@ func parse(args cli.Args) (deployment, error) {
 	if len(args) < 1 || len(args) > 2 {
 		return deployment{}, errors.New("invalid args")
 	}
-	current := deployment{control: strings.TrimSuffix(strings.TrimSpace(args.Get(0)), ".")}
+	current := deployment{control: strings.TrimSpace(args.Get(0))}
 	if current.control == "" {
 		return deployment{}, errors.New("Block Stack is required")
 	}

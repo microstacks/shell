@@ -84,7 +84,7 @@ func wildcardHTTP(t *testing.T, binary string, environment []string, cluster tes
 	const models = "http://127.0.0.1:11434/api/tags"
 	run.expect(t, time.Minute, "import", "--no-restart", "--require", "127.0.0.1:11434",
 		"alpine:3.22", current.control+"/download", "--", "wget", "-qO-", "-T", "5", models)
-	run.expect(t, time.Minute, "import", current.control+"/ollama", current.control+"/download/ollama")
+	run.expect(t, time.Minute, "import", "./"+current.control+"/ollama", current.control+"/download/ollama")
 	run.expect(t, 5*time.Minute, "deploy", current.control, "0.0.0.0")
 	waitRunning(t, run, current.domain, 3)
 

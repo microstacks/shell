@@ -31,6 +31,7 @@ func TestSingleNodeCapabilities(t *testing.T) {
 	environment := append(os.Environ(),
 		"MICROSTACKS_HOST="+cluster.manager,
 		"MICROSTACKS_OVERLAY_IMAGE="+image,
+		"MICROSTACKS_GITHUB_TOKEN="+os.Getenv("MICROSTACKS_E2E_GITHUB_TOKEN"),
 	)
 
 	t.Run("FilesystemComposition", func(t *testing.T) {

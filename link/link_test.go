@@ -7,9 +7,12 @@
 package link
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/microstacks/stack/block"
+	"github.com/microstacks/stack/source"
 )
 
 func TestContractCopiesDependencyEndpoints(t *testing.T) {
@@ -38,33 +41,36 @@ func TestContractDoesNotCopyProviderExports(t *testing.T) {
 	}
 }
 
-func TestSourceLocation(t *testing.T) {
-	domain, location, err := sourceLocation("wordpress", "wordpress/mysql")
-	if err != nil {
+func TestRelativeSourceStaysInStack(t *testing.T) {
+	workspace := t.TempDir()
+	root := filepath.Join(workspace, "application")
+	for _, path := range []string{filepath.Join(root, "redis"), filepath.Join(workspace, "outside")} {
+		if err := os.MkdirAll(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ".stack"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if domain != "wordpress" {
-		t.Fatalf("domain = %q, want wordpress", domain)
-	}
-	if location != "" {
-		t.Fatalf("location = %q, want empty", location)
-	}
-}
-
-func TestSourceLocationAllowsBlockWithinStack(t *testing.T) {
-	domain, location, err := sourceLocation("redis.com/redis", "redis.com/config/redis")
-	if err != nil {
+	if err := os.Symlink("../outside", filepath.Join(root, "escape")); err != nil {
 		t.Fatal(err)
 	}
-	if domain != "redis.com" || location != "/redis" {
-		t.Fatalf("sourceLocation = %q, %q", domain, location)
-	}
-}
-
-func TestSourceLocationRejectsNestedDependency(t *testing.T) {
-	for _, source := range []string{"mysql.com/", "mysql.com/mysql", "/mysql", "mysql"} {
-		if _, _, err := sourceLocation(source, "wordpress.com/mysql"); err == nil {
-			t.Fatalf("sourceLocation(%q) succeeded", source)
+	t.Chdir(workspace)
+	for _, test := range []struct {
+		ref, want string
+		valid     bool
+	}{
+		{"./application/redis", "/redis", true},
+		{"./application/.stack", "", true},
+		{"./application", "/", true},
+		{"./outside", "", false},
+		{"./application/escape", "", false},
+		{filepath.Join(root, "redis"), "", false},
+	} {
+		input := source.Source{Type: source.Local, Value: test.ref}
+		got, err := relativeSource(input, root)
+		if (err == nil) != test.valid || got != test.want {
+			t.Errorf("%s: (%q, %v), want (%q, valid=%t)", test.ref, got, err, test.want, test.valid)
 		}
 	}
 }

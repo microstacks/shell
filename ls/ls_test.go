@@ -7,7 +7,6 @@
 package ls
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,8 +23,7 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
-func TestReferenceShowsFullFilesystemPath(t *testing.T) {
-	root := t.TempDir()
+func TestReferenceShowsRelativePath(t *testing.T) {
 	provider := block.New(block.From("redis:alpine"), block.Kind(block.GATEWAY), block.Hash("provider"))
 	dependency := block.New(block.From("redis:alpine"), block.Kind(block.SERVICE), block.Hash("dependency"))
 	dependency, err := (block.Reference{Block: provider}).Apply(dependency)
@@ -37,8 +35,8 @@ func TestReferenceShowsFullFilesystemPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := reference(dependency, filepath.Join(root, "application"))
-	want := filepath.Join(root, "redis")
+	got := reference(dependency)
+	want := "../redis"
 	if got != want {
 		t.Fatalf("reference = %q, want %q", got, want)
 	}
