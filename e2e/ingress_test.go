@@ -79,8 +79,15 @@ func wildcardHTTP(t *testing.T, binary string, environment []string, cluster tes
 		"--", "caddy", "reverse-proxy", "--from", ":80", "--to", "127.0.0.1:80")
 	run.expect(t, time.Minute, "mount", "--env", "NAME=web", "--endpoint", "4100/tcp",
 		"alpine:3.22", current.control+"/", "--", "sh", "-c", server(4100, false))
-	run.expect(t, time.Minute, "import", "--env", "NAME=model", "--endpoint", "11434/tcp",
-		"alpine:3.22", current.control+"/ollama", "--", "sh", "-c", server(11434, false))
+	// The TCP readiness probe can overlap the one-shot HTTP request. A serial
+	// nc listener can drop the second connection while serving the first.
+	const modelServer = `printf '%s\n' 'server {
+		listen 11434;
+		location = /api/tags { return 200 "model /api/tags"; }
+	}' > /etc/nginx/conf.d/default.conf
+	exec nginx -g 'daemon off;'`
+	run.expect(t, time.Minute, "import", "--mask", "80/tcp", "--endpoint", "11434/tcp",
+		"nginx:alpine", current.control+"/ollama", "--", "sh", "-ec", modelServer)
 	const models = "http://127.0.0.1:11434/api/tags"
 	run.expect(t, time.Minute, "import", "--no-restart", "--require", "127.0.0.1:11434",
 		"alpine:3.22", current.control+"/download", "--", "wget", "-qO-", "-T", "5", models)

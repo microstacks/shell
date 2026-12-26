@@ -51,7 +51,7 @@ func TestPrivateRESTReadiness(t *testing.T) {
 		Image:     pack.Image{Name: "alpine", Version: "3.22"},
 		Endpoints: []pack.Endpoint{{Port: 8006, Protocol: "tcp"}},
 		Labels:    map[string]string{"com.microstacks.block.link.port": "8006"},
-		Link:      current.control + "/rest",
+		Link:      "../rest",
 	})
 	if err != nil {
 		t.Fatal(err)
