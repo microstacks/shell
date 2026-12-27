@@ -26,6 +26,21 @@ function Expect-Failure($Expected, $Pin) {
     throw "Expected installer verification to fail: $Expected"
 }
 
+function Verify-OneLineInstall {
+    $systemRoot = $env:SystemRoot
+    try {
+        # Stop before downloads or installation while exercising the published pipeline form.
+        $env:SystemRoot = Join-Path $directory 'no-windows-curl'
+        Get-Content -Raw -LiteralPath $installer | Invoke-Expression
+        throw 'Expected the missing Windows curl check to stop the installer'
+    } catch {
+        if ($_.Exception.Message -ne 'Windows curl.exe is required') { throw }
+        Write-Host 'PASS: one-line install selects the default bundle before preflight'
+    } finally {
+        $env:SystemRoot = $systemRoot
+    }
+}
+
 function Write-BridgeFixture([uint16] $Machine) {
     $bytes = [byte[]]::new(70)
     [BitConverter]::GetBytes([uint16]0x5a4d).CopyTo($bytes, 0)
@@ -59,12 +74,14 @@ function Write-Manifest {
 }
 
 try {
+    Verify-OneLineInstall
     $machines = @{ AMD64 = 0x8664; ARM64 = 0xaa64 }
     $arch = $env:PROCESSOR_ARCHITECTURE
     [IO.File]::WriteAllText((Join-Path $directory 'sandbox-rootfs.tar.gz'), 'fixture')
     Write-BridgeFixture $machines[$arch]
     $pin = Write-Manifest
     & $installer -VerifyOnly -BundleDirectory $directory -BundleDigest $pin
+    Expect-Failure 'BundleDigest must be a SHA-256 digest' 'not-a-digest'
     Expect-Failure 'Digest verification failed for manifest.json' ('sha256:' + ('0' * 64))
     $otherArch = if ($arch -eq 'ARM64') { 'AMD64' } else { 'ARM64' }
     Write-BridgeFixture $machines[$otherArch]
