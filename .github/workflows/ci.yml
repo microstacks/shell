@@ -15,6 +15,12 @@ permissions:
   contents: read
 
 jobs:
+  windows-setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: .\tests\windows\wsl-setup.ps1
+        shell: powershell
   test:
     runs-on: ubuntu-latest
     steps:

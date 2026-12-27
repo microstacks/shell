@@ -44,10 +44,22 @@ Install the published alpha:
 curl -sSL https://install.microstacks.com | sh
 ```
 
-On Windows, use your existing Ubuntu 24.04 WSL 2 distro. On a fresh machine,
-run `wsl --install -d Ubuntu-24.04` in Administrator PowerShell and restart
-Windows if prompted. Check the distro name and version with `wsl -l -v`, then
-open it with `wsl -d Ubuntu-24.04` (use the registered name if it differs).
+On Windows, run this in Administrator PowerShell as the Windows user who
+will run Stack:
+
+```powershell
+irm https://github.com/microstacks/shell/releases/download/v0.7.0-alpha/install.ps1 | iex
+```
+
+The installer sets up WSL 2 and official Ubuntu 24.04 when missing, runs the
+standard Linux installer in Ubuntu, and puts `stack.exe` on your Windows PATH.
+It reuses an existing Ubuntu 24.04 WSL 2 distro. If Windows requests a reboot,
+restart and run the same command again. Then open a new Command Prompt and
+run `stack.exe info`. The launcher runs the Linux CLI as root inside Ubuntu
+for local Docker access, not as an administrator on Windows.
+
+For a manual install without the Windows launcher, open Ubuntu with
+`wsl -d Ubuntu-24.04` (use the registered name from `wsl -l -v` if it differs).
 
 Inside Ubuntu, check that `ps -p 1 -o comm=` prints `systemd`.
 See [Microsoft's systemd setup instructions](https://learn.microsoft.com/windows/wsl/systemd)
@@ -58,9 +70,9 @@ curl -fsSL https://install.microstacks.com | sh -s -- --external-dns
 sudo stack info
 ```
 
-`--external-dns` leaves Ubuntu's resolver alone. Run `stack` inside Ubuntu.
-No additional distro, Microstacks VM, Windows executable, or Docker Desktop
-is required. Use `0.0.0.0` at deploy time to test ingress inside Ubuntu, then
+`--external-dns` leaves Ubuntu's resolver alone. No bundled distro,
+Microstacks VM, or Docker Desktop is required. Use `0.0.0.0` at deploy time
+to test ingress inside Ubuntu, then
 open the app from Ubuntu at `http://127.0.0.1`. This setup does not configure
 Windows-side `.local` DNS or publish ports to the Windows LAN automatically.
 The [gateway DNS smoke test](tests/windows/host-edge-dns.sh) runs inside Ubuntu

@@ -9,9 +9,9 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 - Negotiate larger DNS replies with EDNS and fall back to TCP when needed,
   preserving all addresses and routing records for scaled dependencies.
-- Use the standard Linux installer and run `stack` inside Ubuntu 24.04 on
-  WSL 2, on either x64 or ARM64 Windows. No bundled distro or Docker Desktop
-  is required.
+- Bootstrap official Ubuntu 24.04 on WSL 2 from one Windows install command.
+  The standard Linux installer runs in Ubuntu, and `stack.exe` forwards commands
+  from Windows to that distro. No bundled distro or Docker Desktop is required.
 - Resolve `host.edge.microstacks.local` to the Windows host's WSL NAT gateway
   from containers in Ubuntu, without per-stack configuration.
 - Store links within a stack as relative paths, so a clone can use any directory
