@@ -7,6 +7,13 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 ## 0.7.0-alpha
 
+- Negotiate larger DNS replies with EDNS and fall back to TCP when needed,
+  preserving all addresses and routing records for scaled dependencies.
+- Add an x64 Windows Sandbox preview on Ubuntu 24.04 and WSL 2. Run
+  `stack` from Windows PowerShell or Command Prompt without Docker Desktop.
+  Live Windows installation and ingress validation are still pending.
+- Resolve `host.edge.microstacks.local` to the Windows host's WSL NAT gateway
+  from Sandbox containers, without per-stack configuration.
 - Store links within a stack as relative paths, so a clone can use any directory
   name. Links to a different stack require a public GitHub or StackHub HTTPS URL.
   Rewrite legacy stack-name and local cross-stack references before deploying.
