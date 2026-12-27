@@ -160,6 +160,70 @@ function Invoke-Wsl {
     if ($LASTEXITCODE -ne 0) { throw "WSL command failed (exit $LASTEXITCODE): $($Arguments[0])" }
 }
 
+function Test-WslAvailable {
+    $info = [Diagnostics.ProcessStartInfo]::new($wsl, '--version')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $probe = [Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $probe.StandardOutput.ReadToEndAsync()
+        if (!$probe.WaitForExit(15000)) {
+            if (!$probe.HasExited) {
+                try { $probe.Kill() } catch { if (!$probe.HasExited) { throw } }
+            }
+            return $false
+        }
+        if (!$stdout.Wait(1000)) { return $false }
+        return $probe.ExitCode -eq 0 -and ($stdout.GetAwaiter().GetResult() -replace '\x00', '') -match '\d+\.\d+\.\d+'
+    } finally {
+        $probe.Dispose()
+    }
+}
+
+function Initialize-Wsl {
+    if (!(Test-Path -LiteralPath $wsl -PathType Leaf)) {
+        throw 'Windows could not find wsl.exe. Update Windows 11 and try again.'
+    }
+
+    $platform = 'VirtualMachinePlatform'
+    $restart = 'Restart Windows, then run the Microstacks installer again.'
+    $state = (Get-WindowsOptionalFeature -Online -FeatureName $platform).State
+    if ($state -in 'EnablePending', 'DisablePending') {
+        Write-Warning $restart
+        return $false
+    }
+
+    if (!(Test-WslAvailable)) {
+        Write-Host 'Installing Windows Subsystem for Linux...'
+        $setup = Start-Process -FilePath $wsl -ArgumentList '--install', '--web-download', '--no-distribution' `
+            -NoNewWindow -Wait -PassThru
+        if ($setup.ExitCode -in 1641, 3010) {
+            Write-Warning $restart
+            return $false
+        }
+        if ($setup.ExitCode -ne 0) {
+            throw "WSL installation failed (exit $($setup.ExitCode)). See the Windows setup output above."
+        }
+        $state = (Get-WindowsOptionalFeature -Online -FeatureName $platform).State
+        if ($state -in 'EnablePending', 'DisablePending' -or !(Test-WslAvailable)) {
+            Write-Warning $restart
+            return $false
+        }
+    }
+
+    if ($state -ne 'Enabled') {
+        Write-Host 'Enabling Virtual Machine Platform for WSL 2...'
+        Enable-WindowsOptionalFeature -Online -FeatureName $platform -All -NoRestart | Out-Null
+        Write-Warning $restart
+        return $false
+    }
+    if (!(Get-Service -Name vmcompute -ErrorAction SilentlyContinue)) {
+        throw 'The Windows compute service (vmcompute) is missing. Restart Windows and check Virtual Machine Platform before retrying.'
+    }
+    return $true
+}
+
 $arch = $env:PROCESSOR_ARCHITECTURE
 if (![Environment]::Is64BitProcess -or !$arch -or !$bridgeMachines.ContainsKey($arch) -or
     ($env:PROCESSOR_ARCHITEW6432 -and $env:PROCESSOR_ARCHITEW6432 -ne $arch)) {
@@ -200,16 +264,6 @@ if (!$VerifyOnly) {
     if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Run this installer in administrator PowerShell as the user who will run stack'
     }
-    if (!(Test-Path -LiteralPath $wsl -PathType Leaf)) { throw 'Install WSL 2 first: wsl --install --no-distribution' }
-    $wslInfo = & $wsl --version | Out-String
-    if ($LASTEXITCODE -ne 0 -or !$wslInfo.Trim()) {
-        throw 'Install or update WSL 2, reboot if requested, and run the installer again'
-    }
-    # A new WSL installation can return a nonzero exit code when no distributions exist.
-    $distros = @(& $wsl --list --quiet 2>$null | ForEach-Object { ($_ -replace '\x00', '').Trim() })
-    if ($LASTEXITCODE -eq 0 -and $distros -contains $distro) {
-        throw "The $distro WSL distribution already exists; it was not changed"
-    }
     if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $program)) {
         throw 'A Microstacks installation already exists; it was not changed'
     }
@@ -224,6 +278,12 @@ if (!$VerifyOnly) {
     if ($existing.Count -gt 0) { throw 'An existing DNS rule for microstacks.local was not changed' }
     foreach ($port in 53, 80) { Assert-LoopbackPort $port }
     Assert-LoopbackPort 53 -Udp
+    if (!(Initialize-Wsl)) { return }
+    # A new WSL installation can return a nonzero exit code when no distributions exist.
+    $distros = @(& $wsl --list --quiet 2>$null | ForEach-Object { ($_ -replace '\x00', '').Trim() })
+    if ($LASTEXITCODE -eq 0 -and $distros -contains $distro) {
+        throw "The $distro WSL distribution already exists; it was not changed"
+    }
 }
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('microstacks-wsl-' + [Guid]::NewGuid())

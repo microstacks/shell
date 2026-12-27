@@ -50,9 +50,10 @@ On Windows, run the preview installer in Administrator PowerShell:
 irm https://github.com/microstacks/shell/releases/download/v0.7.0-alpha/install.ps1 | iex
 ```
 
-Install WSL first with `wsl --install --no-distribution` if needed. The
-installer imports a dedicated Ubuntu 24.04 Sandbox. Open a new PowerShell
-or Command Prompt and run `stack info`. Docker Desktop is not required.
+The installer sets up WSL when it is missing and imports a dedicated Ubuntu
+24.04 Sandbox. If it asks for a restart, restart Windows and run the same
+command again. Open a new PowerShell or Command Prompt and run `stack info`.
+Docker Desktop is not required.
 The preview has not yet been verified on a clean Windows host.
 
 On macOS, the installer creates a private certificate authority for Microstacks
