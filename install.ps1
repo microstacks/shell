@@ -7,7 +7,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidatePattern('^sha256:[a-f0-9]{64}$')]
     [string] $BundleDigest,
     [string] $BundleDirectory,
     [string[]] $IngressAllowedFrom,
@@ -166,8 +165,10 @@ if (![Environment]::Is64BitProcess -or !$arch -or !$bridgeMachines.ContainsKey($
     ($env:PROCESSOR_ARCHITEW6432 -and $env:PROCESSOR_ARCHITEW6432 -ne $arch)) {
     throw 'Run native 64-bit PowerShell on x64 or ARM64 Windows'
 }
-if (!$PSBoundParameters.ContainsKey('BundleDigest')) { $BundleDigest = $bundlePins[$arch] }
-if (!$BundleDigest) { throw 'Pass -BundleDigest with the SHA-256 digest of an Ubuntu 24.04 Sandbox bundle' }
+if (!$BundleDigest) { $BundleDigest = $bundlePins[$arch] }
+if ($BundleDigest -cnotmatch '^sha256:[a-f0-9]{64}$') {
+    throw 'BundleDigest must be a SHA-256 digest of an Ubuntu 24.04 Sandbox bundle'
+}
 if ($BundleDirectory -and !(Test-Path -LiteralPath $BundleDirectory -PathType Container)) {
     throw "Bundle directory not found: $BundleDirectory"
 }
