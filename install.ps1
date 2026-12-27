@@ -1,385 +1,218 @@
 # Copyright 2026 Infranet Technologies, PBC
-# Author: Ashish Thakwani
 # SPDX-License-Identifier: BUSL-1.1
-# Change Date: Four years after first public distribution of this version under BUSL-1.1.
-# Change License: MPL-2.0 (see LICENSE).
 
 #Requires -Version 5.1
 [CmdletBinding()]
-param(
-    [string] $BundleDigest,
-    [string] $BundleDirectory,
-    [string[]] $IngressAllowedFrom,
-    [switch] $VerifyOnly
-)
+param([string] $Distribution, [switch] $VerifyOnly)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$registry = 'https://registry-1.docker.io/v2/microstacks/sandbox'
-$tokenUrl = 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:microstacks/sandbox:pull'
-$artifactType = 'application/vnd.microstacks.sandbox.wsl.v1'
-$bundlePins = @{
-    AMD64 = 'sha256:fb5a99119a83b26e141c1e9777711597faea3d485b8fd79b3e91a64a164ae788'
-    ARM64 = 'sha256:eaeaf527f6946c448def463fcc42742535d602b60896d64f2f04d6077c2d433c'
+$launchers = @{
+    AMD64 = 'sha256:7eba9f1822595ddc5513b331c30856f542b8b863dfb1667ec9ef0e172481e67a'
+    ARM64 = 'sha256:5d4c8053ff13e314ea2f9ec0eca64ea5a571a1ca2c4b1d94c8ce13da34bcfd4a'
 }
-$bridgeMachines = @{ AMD64 = 0x8664; ARM64 = 0xaa64 }
-$layerTypes = @{
-    'sandbox-rootfs.tar.gz' = 'application/vnd.microstacks.sandbox.wsl.rootfs.v1.tar+gzip'
-    'sandbox-bridge.exe' = 'application/vnd.microstacks.sandbox.wsl.bridge.v1.exe'
-}
-$distro = 'Microstacks'
-$taskName = 'Microstacks Sandbox'
-$firewallRuleName = 'MicrostacksSandboxRouterIngress'
-$tunnelRuleName = 'MicrostacksSandboxWslTunnel'
-$dnsZone = '.microstacks.local'
 $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
 $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-$install = Join-Path $env:LOCALAPPDATA 'Microstacks\Sandbox'
-
-function Invoke-RegistryDownload {
-    param([string] $Uri, [string] $Destination, [string] $Token = '', [string[]] $Accept = @())
-
-    $flags = @('--disable', '--fail', '--silent', '--show-error', '--location',
-        '--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '15',
-        '--retry', '2', '--output', $Destination)
-    if ($Token) {
-        # curl drops Authorization on cross-origin redirects; do not use --location-trusted.
-        ('header = "Authorization: Bearer ' + $Token + '"') |
-            & $curl @flags @Accept --config - $Uri
-    } else {
-        & $curl @flags @Accept $Uri
-    }
-    if ($LASTEXITCODE -ne 0) { throw "Download failed: $Uri" }
-}
-
-function Assert-Digest {
-    param([string] $File, [string] $Expected)
-
-    if ($Expected -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Invalid SHA-256 descriptor' }
-    $actual = 'sha256:' + (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actual -cne $Expected) { throw "Digest verification failed for $(Split-Path -Leaf $File)" }
-}
-
-function Assert-BridgeArchitecture {
-    param([string] $File)
-
-    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($File))
-    try {
-        if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) {
-            throw 'The Sandbox launcher is not a Windows executable'
-        }
-        $reader.BaseStream.Position = 0x3c
-        $offset = $reader.ReadUInt32()
-        if ($offset -lt 64 -or $offset -gt ($reader.BaseStream.Length - 6)) {
-            throw 'The Sandbox launcher has an invalid PE header'
-        }
-        $reader.BaseStream.Position = $offset
-        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $bridgeMachines[$arch]) {
-            throw "The Sandbox launcher does not match the $arch PowerShell architecture"
-        }
-    } finally {
-        $reader.Dispose()
-    }
-}
-
-function Get-Bundle {
-    param([string] $Directory)
-
-    $manifestFile = Join-Path $Directory 'manifest.json'
-    if ($BundleDirectory) {
-        Write-Host "Verifying local Ubuntu Sandbox bundle $BundleDigest"
-        Copy-Item -LiteralPath (Join-Path $BundleDirectory 'sandbox-manifest.json') -Destination $manifestFile
-    } else {
-        Write-Host "Pulling from microstacks/sandbox@$BundleDigest"
-        $tokenFile = Join-Path $Directory 'token.json'
-        Invoke-RegistryDownload $tokenUrl $tokenFile
-        $token = (Get-Content -Raw -LiteralPath $tokenFile | ConvertFrom-Json).token
-        if ($token -cnotmatch '^[A-Za-z0-9._-]+$') { throw 'Invalid Docker Hub token' }
-        Invoke-RegistryDownload "$registry/manifests/$BundleDigest" $manifestFile $token @(
-            '--header', 'Accept: application/vnd.oci.image.manifest.v1+json'
-        )
-    }
-    Assert-Digest $manifestFile $BundleDigest
-    $manifest = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
-    if ($manifest.schemaVersion -ne 2 -or $manifest.artifactType -cne $artifactType -or
-        @($manifest.layers).Count -ne $layerTypes.Count) {
-        throw 'The pinned manifest is not a WSL Sandbox bundle'
-    }
-
-    $seen = @{}
-    foreach ($layer in $manifest.layers) {
-        $name = $layer.annotations.'org.opencontainers.image.title'
-        if (!$layerTypes.ContainsKey($name) -or $seen.ContainsKey($name) -or
-            $layer.mediaType -cne $layerTypes[$name] -or $layer.digest -cnotmatch '^sha256:[a-f0-9]{64}$' -or
-            $layer.size -le 0) {
-            throw 'Invalid WSL bundle layer descriptor'
-        }
-        $seen[$name] = $true
-        $id = $layer.digest.Substring(7, 12)
-        $destination = Join-Path $Directory $name
-        if ($BundleDirectory) {
-            Copy-Item -LiteralPath (Join-Path $BundleDirectory $name) -Destination $destination
-        } else {
-            Write-Host "${id}: Pulling $name"
-            Invoke-RegistryDownload "$registry/blobs/$($layer.digest)" $destination $token
-        }
-        if ((Get-Item -LiteralPath $destination).Length -ne $layer.size) {
-            throw "Layer size mismatch for $name"
-        }
-        Assert-Digest $destination $layer.digest
-        Write-Host "${id}: Download complete (SHA-256 verified)"
-    }
-    Assert-BridgeArchitecture (Join-Path $Directory 'sandbox-bridge.exe')
-}
-
-function Assert-LoopbackPort {
-    param([int] $Port, [switch] $Udp)
-
-    try {
-        if ($Udp) {
-            $socket = [Net.Sockets.UdpClient]::new([Net.Sockets.AddressFamily]::InterNetwork)
-            try {
-                $socket.ExclusiveAddressUse = $true
-                $socket.Client.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, $Port))
-            } finally { $socket.Dispose() }
-        } else {
-            $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
-            try {
-                $listener.ExclusiveAddressUse = $true
-                $listener.Start()
-            } finally { $listener.Stop() }
-        }
-    } catch { throw "Sandbox requires an available local port 127.0.0.1:${Port}. $($_.Exception.Message)" }
-}
-
-function Invoke-Wsl {
-    param([string[]] $Arguments)
-
-    & $wsl @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "WSL command failed (exit $LASTEXITCODE): $($Arguments[0])" }
-}
-
+$installDir = Join-Path $env:LOCALAPPDATA 'Microstacks\bin'
 $arch = $env:PROCESSOR_ARCHITECTURE
-if (![Environment]::Is64BitProcess -or !$arch -or !$bridgeMachines.ContainsKey($arch) -or
+if (![Environment]::Is64BitProcess -or !$arch -or !$launchers.ContainsKey($arch) -or
     ($env:PROCESSOR_ARCHITEW6432 -and $env:PROCESSOR_ARCHITEW6432 -ne $arch)) {
     throw 'Run native 64-bit PowerShell on x64 or ARM64 Windows'
 }
-if (!$BundleDigest) { $BundleDigest = $bundlePins[$arch] }
-if ($BundleDigest -cnotmatch '^sha256:[a-f0-9]{64}$') {
-    throw 'BundleDigest must be a SHA-256 digest of an Ubuntu 24.04 Sandbox bundle'
+if ($launchers[$arch] -cnotmatch '^sha256:[a-f0-9]{64}$') { throw "No pinned Windows launcher for $arch" }
+if ($Distribution -and $Distribution -notmatch '^[a-z0-9][a-z0-9._ -]*$') { throw 'Invalid WSL distribution name' }
+
+function Read-WslProbe([string] $Arguments) {
+    $info = [Diagnostics.ProcessStartInfo]::new($wsl, $Arguments)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $probe = [Diagnostics.Process]::Start($info)
+    try {
+        $stdout = $probe.StandardOutput.ReadToEndAsync()
+        $stderr = $probe.StandardError.ReadToEndAsync()
+        if (!$probe.WaitForExit(15000)) {
+            if (!$probe.HasExited) {
+                try { $probe.Kill() } catch { if (!$probe.HasExited) { throw } }
+            }
+            return ''
+        }
+        if ($probe.ExitCode -ne 0 -or !$stdout.Wait(1000) -or !$stderr.Wait(1000)) { return '' }
+        return $stdout.GetAwaiter().GetResult() -replace '\x00', ''
+    } finally {
+        $probe.Dispose()
+    }
 }
-if ($BundleDirectory -and !(Test-Path -LiteralPath $BundleDirectory -PathType Container)) {
-    throw "Bundle directory not found: $BundleDirectory"
+
+function Test-WslAvailable { (Read-WslProbe '--version') -match '\d+\.\d+\.\d+' }
+
+function Invoke-WslSetup {
+    param([string[]] $Arguments)
+    $setup = Start-Process -FilePath $wsl -ArgumentList $Arguments -NoNewWindow -Wait -PassThru
+    if ($setup.ExitCode -in 1641, 3010) {
+        Write-Warning 'Restart Windows, then run the same Microstacks install command again.'
+        return $false
+    }
+    if ($setup.ExitCode -ne 0) { throw "WSL setup failed (exit $($setup.ExitCode)). See the Windows setup output above." }
+    return $true
 }
-if ((!$VerifyOnly -or !$BundleDirectory) -and !(Test-Path -LiteralPath $curl -PathType Leaf)) {
-    throw 'Windows curl.exe is required'
+
+function Initialize-Wsl {
+    if (!(Test-Path -LiteralPath $wsl -PathType Leaf)) {
+        throw 'Windows could not find wsl.exe. Update Windows 11 and try again.'
+    }
+    $platform = 'VirtualMachinePlatform'
+    $restart = 'Restart Windows, then run the same Microstacks install command again.'
+    $state = (Get-WindowsOptionalFeature -Online -FeatureName $platform).State
+    if ($state -in 'EnablePending', 'DisablePending') {
+        Write-Warning $restart
+        return $false
+    }
+    if (!(Test-WslAvailable)) {
+        Write-Host 'Installing Windows Subsystem for Linux...'
+        if (!(Invoke-WslSetup @('--install', '--web-download', '--no-distribution'))) { return $false }
+        $state = (Get-WindowsOptionalFeature -Online -FeatureName $platform).State
+        if ($state -in 'EnablePending', 'DisablePending' -or !(Test-WslAvailable)) {
+            Write-Warning $restart
+            return $false
+        }
+    }
+    if ($state -ne 'Enabled') {
+        Write-Host 'Enabling Virtual Machine Platform for WSL 2...'
+        Enable-WindowsOptionalFeature -Online -FeatureName $platform -All -NoRestart | Out-Null
+        Write-Warning $restart
+        return $false
+    }
+    if (!(Get-Service -Name vmcompute -ErrorAction SilentlyContinue)) {
+        throw 'Windows compute service (vmcompute) is missing. Restart Windows and check Virtual Machine Platform.'
+    }
+    return $true
+}
+
+function Get-WslDistros {
+    foreach ($line in ((Read-WslProbe '--list --verbose') -split '\r?\n')) {
+        if ($line -match '^\s*\*?\s*(\S.*?)\s{2,}\S.*?\s{2,}([12])\s*$') {
+            [pscustomobject]@{ Name = $Matches[1]; Version = [int]$Matches[2] }
+        }
+    }
+}
+
+function Test-Ubuntu2404([string] $Name) {
+    $release = (& $wsl -d $Name -u root --exec cat /etc/os-release | Out-String) -replace '\x00', ''
+    return $LASTEXITCODE -eq 0 -and $release -match '(?m)^ID="?ubuntu"?\r?$' -and
+        $release -match '(?m)^VERSION_ID="?24\.04"?\r?$'
+}
+
+function Save-Launcher([string] $Directory) {
+    $pin = $launchers[$arch]
+    $repository = 'microstacks/sandbox'
+    $registry = 'https://registry-1.docker.io/v2'
+    $tokenUrl = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repository}:pull"
+    $tokenFile = Join-Path $Directory 'token.json'
+    $launcherFile = Join-Path $Directory 'stack.exe'
+    $flags = @('--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+        '--proto-redir', '=https', '--connect-timeout', '15', '--max-time', '120', '--retry', '2')
+    & $curl @flags --output $tokenFile $tokenUrl
+    if ($LASTEXITCODE -ne 0) { throw 'Could not request public Docker Hub access' }
+    $token = (Get-Content -Raw -LiteralPath $tokenFile | ConvertFrom-Json).token
+    if ($token -cnotmatch '^[A-Za-z0-9._-]+$') { throw 'Invalid Docker Hub token' }
+    ('header = "Authorization: Bearer ' + $token + '"') |
+        & $curl @flags --config - --output $launcherFile "$registry/$repository/blobs/$pin"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not download the Windows Stack launcher' }
+    $actual = 'sha256:' + (Get-FileHash -Algorithm SHA256 -LiteralPath $launcherFile).Hash.ToLowerInvariant()
+    if ($actual -cne $pin) { throw 'Windows Stack launcher checksum did not match' }
+    return $launcherFile
 }
 
 if (!$VerifyOnly) {
-    $program = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Microstacks\Sandbox'
-    $firewallProfile = @('Private', 'Domain')
-    $firewallSources = @('LocalSubnet')
-    if ($PSBoundParameters.ContainsKey('IngressAllowedFrom')) {
-        if (!$IngressAllowedFrom.Count) { throw 'Specify at least one IPv4 address or CIDR' }
-        foreach ($source in $IngressAllowedFrom) {
-            if ($source -notmatch '^(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/(?:[1-9]|[12][0-9]|3[0-2]))?$') {
-                throw "Expected a restricted IPv4 address or CIDR, got $source"
-            }
-            $ip = $source.Split('/')[0]
-            if (@($ip.Split('.') | Where-Object { [int] $_ -gt 255 }).Count -gt 0) {
-                throw "Invalid IPv4 address: $source"
-            }
-        }
-        # Permit the explicit allowlist even on a cloud NIC using the Public profile.
-        $firewallProfile = @('Any')
-        $firewallSources = $IngressAllowedFrom
-    }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'Run this installer in administrator PowerShell as the user who will run stack'
+        throw 'Run this installer in Administrator PowerShell as the Windows user who will run stack.exe'
     }
-    if (!(Test-Path -LiteralPath $wsl -PathType Leaf)) { throw 'Install WSL 2 first: wsl --install --no-distribution' }
-    $wslInfo = & $wsl --version | Out-String
-    if ($LASTEXITCODE -ne 0 -or !$wslInfo.Trim()) {
-        throw 'Install or update WSL 2, reboot if requested, and run the installer again'
+    if (!(Initialize-Wsl)) { return }
+    $distros = @(Get-WslDistros)
+    $names = @($distros | ForEach-Object { $_.Name })
+    $config = Join-Path $installDir 'distro.txt'
+    if (!$Distribution -and (Test-Path -LiteralPath $config -PathType Leaf)) {
+        $saved = (Get-Content -Raw -LiteralPath $config).Trim()
+        if ($names -contains $saved) { $Distribution = $saved }
     }
-    # A new WSL installation can return a nonzero exit code when no distributions exist.
-    $distros = @(& $wsl --list --quiet 2>$null | ForEach-Object { ($_ -replace '\x00', '').Trim() })
-    if ($LASTEXITCODE -eq 0 -and $distros -contains $distro) {
-        throw "The $distro WSL distribution already exists; it was not changed"
+    if (!$Distribution) {
+        $Distribution = 'Ubuntu-24.04'
+        if ($names -notcontains $Distribution -and
+            @($distros | Where-Object { $_.Name -eq 'Ubuntu' -and $_.Version -eq 2 }).Count -gt 0 -and
+            (Test-Ubuntu2404 'Ubuntu')) { $Distribution = 'Ubuntu' }
     }
-    if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $program)) {
-        throw 'A Microstacks installation already exists; it was not changed'
+    $selected = $distros | Where-Object Name -EQ $Distribution | Select-Object -First 1
+    $newDistro = !$selected
+    if (!$selected) {
+        if ($Distribution -ne 'Ubuntu-24.04') { throw "WSL distribution '$Distribution' is not registered" }
+        Write-Host 'Installing official Ubuntu 24.04 for WSL...'
+        if (!(Invoke-WslSetup @('--install', '--web-download', '-d', 'Ubuntu-24.04', '--no-launch'))) { return }
+        $selected = Get-WslDistros | Where-Object Name -EQ $Distribution | Select-Object -First 1
+        if (!$selected) { throw 'Ubuntu registration is not complete. Open Ubuntu 24.04 once from Start, then rerun this command.' }
     }
-    if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
-        throw 'A Microstacks Sandbox scheduled task already exists; it was not changed'
+    if ($selected.Version -ne 2) {
+        if (!$newDistro) {
+            throw "$Distribution is running under WSL 1. Convert that distro to WSL 2 before installing Microstacks."
+        }
+        if (!(Invoke-WslSetup @('--set-version', 'Ubuntu-24.04', '2'))) { return }
     }
-    if (Get-NetFirewallRule -Name $firewallRuleName, $tunnelRuleName -ErrorAction SilentlyContinue) {
-        throw 'A Microstacks Sandbox ingress firewall rule already exists; it was not changed'
-    }
-    $existing = @(Get-DnsClientNrptRule | Where-Object { @($_.Namespace) -contains $dnsZone -or
-        @($_.Namespace) -contains 'microstacks.local' })
-    if ($existing.Count -gt 0) { throw 'An existing DNS rule for microstacks.local was not changed' }
-    foreach ($port in 53, 80) { Assert-LoopbackPort $port }
-    Assert-LoopbackPort 53 -Udp
+    if (!(Test-Ubuntu2404 $Distribution)) { throw "The selected distro '$Distribution' is not Ubuntu 24.04" }
 }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('microstacks-wsl-' + [Guid]::NewGuid())
-$created = $false
-$imported = $false
-$taskCreated = $false
-$programCreated = $false
-$firewallCreated = $false
-$tunnelRuleCreated = $false
-$dnsRule = $null
-New-Item -Path $work -ItemType Directory | Out-Null
+$work = Join-Path ([IO.Path]::GetTempPath()) ('microstacks-windows-' + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    Get-Bundle $work
+    Write-Host 'Downloading the Windows Stack launcher...'
+    $launcherFile = Save-Launcher $work
     if ($VerifyOnly) {
-        Write-Host "Verified Sandbox bundle $BundleDigest"
+        Write-Host "Verified the $arch Windows Stack launcher."
         return
     }
 
-    New-Item -Path $install -ItemType Directory | Out-Null
-    $created = $true
-    New-Item -Path $program -ItemType Directory | Out-Null
-    $programCreated = $true
-    $guest = Join-Path $install 'distro'
-    $bridge = Join-Path $program 'sandbox-bridge.exe'
-    Copy-Item -LiteralPath (Join-Path $work 'sandbox-bridge.exe') -Destination $bridge
-    Copy-Item -LiteralPath $bridge -Destination (Join-Path $program 'stack.exe')
+    Write-Host "Setting up Microstacks in $Distribution..."
+    $linuxSetup = @'
+set -eu
+if [ "$(cat /proc/1/comm)" != systemd ]; then
+    echo 'Enable systemd in /etc/wsl.conf and restart this Ubuntu distro before retrying.' >&2
+    exit 1
+fi
+stack=/usr/local/bin/stack
+if [ -x "$stack" ] && [ ! -L "$stack" ] &&
+    LC_ALL=C grep -aqF 'github.com/microstacks/shell' "$stack" &&
+    "$stack" info 2>/dev/null | grep -Fxq 'Health: healthy'; then
+    printf '%s\n' 'Using the existing Microstacks installation.'
+    exit 0
+fi
+if ! command -v curl >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y ca-certificates curl
+fi
+installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT
+curl -fsSL --proto '=https' --proto-redir '=https' https://install.microstacks.com -o "$installer"
+sh "$installer" --external-dns
+'@
+    # Preserve shell quoting across Windows PowerShell's native argument marshalling.
+    $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($linuxSetup -replace "`r", '') + "`n"))
+    & $wsl -d $Distribution -u root --exec /bin/sh -c "printf %s $payload | base64 -d | /bin/sh"
+    if ($LASTEXITCODE -ne 0) { throw "Linux Microstacks installation failed in $Distribution (exit $LASTEXITCODE)" }
 
-    $rootfs = Join-Path $work 'sandbox-rootfs.tar'
-    $inputFile = [IO.File]::OpenRead((Join-Path $work 'sandbox-rootfs.tar.gz'))
-    try {
-        $archive = [IO.Compression.GZipStream]::new($inputFile, [IO.Compression.CompressionMode]::Decompress)
-        try {
-            $outputFile = [IO.File]::Create($rootfs)
-            try { $archive.CopyTo($outputFile) } finally { $outputFile.Dispose() }
-        } finally { $archive.Dispose() }
-    } finally { $inputFile.Dispose() }
-
-    Write-Host 'Starting the Microstacks Sandbox (Ubuntu 24.04 on WSL 2)...'
-    Invoke-Wsl @('--import', $distro, $guest, $rootfs, '--version', '2')
-    $imported = $true
-    $guestOS = Invoke-Wsl @('--distribution', $distro, '--user', 'root', '--exec', 'cat', '/etc/os-release') | Out-String
-    if ($guestOS -notmatch '(?m)^ID="?ubuntu"?\r?$' -or $guestOS -notmatch '(?m)^VERSION_ID="?24\.04"?\r?$') {
-        throw 'The imported Sandbox is not Ubuntu 24.04. Use a new Windows bundle.'
-    }
-    Invoke-Wsl @('--distribution', $distro, '--user', 'root', '--exec', 'systemctl', 'start', 'docker.service')
-
-    $routes = (Invoke-Wsl @('--distribution', $distro, '--user', 'root', '--exec', '/usr/sbin/ip', '-j', '-4', 'route', 'show', 'default') |
-        Out-String | ConvertFrom-Json)
-    $wslNic = $(foreach ($route in $routes) {
-        Get-NetIPAddress -AddressFamily IPv4 -IPAddress $route.gateway -ErrorAction SilentlyContinue |
-            Where-Object { $_.InterfaceAlias -like 'vEthernet (WSL*' }
-    }) | Select-Object -First 1
-    if (!$wslNic) { throw 'Direct ingress requires the default WSL NAT gateway; no matching Windows WSL interface was found' }
-    New-NetFirewallRule -Name $tunnelRuleName -DisplayName 'Microstacks Sandbox WSL reverse tunnel' `
-        -Program $bridge -Direction Inbound -Action Allow -Protocol TCP -LocalPort 46883 `
-        -Profile Any -InterfaceAlias $wslNic.InterfaceAlias -RemoteAddress LocalSubnet -EdgeTraversalPolicy Block | Out-Null
-    $tunnelRuleCreated = $true
-
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
-    $action = New-ScheduledTaskAction -Execute $bridge -Argument 'host' -WorkingDirectory $install
-    $taskUser = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
-        -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $taskName -Trigger $trigger -Action $action -Principal $taskUser `
-        -Settings $settings -ErrorAction Stop | Out-Null
-    $taskCreated = $true
-    Start-ScheduledTask -TaskName $taskName
-
-    # Let the Windows edge claim loopback before guest Overlay starts DNS.
-    $edgeListening = $false
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        $listeners = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)
-        foreach ($listener in $listeners) {
-            $process = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
-            if ($process -and $process.Path -eq $bridge) {
-                $edgeListening = $true
-                break
-            }
-        }
-        if ($edgeListening) { break }
-        Start-Sleep -Seconds 1
-    }
-    if (!$edgeListening) { throw "Windows edge did not open port 80. Check $install\edge.log" }
-    Invoke-Wsl @('--distribution', $distro, '--user', 'root', '--exec', '/usr/local/bin/sandbox-prepare')
-
-    $ready = $false
-    for ($attempt = 0; $attempt -lt 45; $attempt++) {
-        # The Windows listener reports ready after reading the guest inventory.
-        $probe = & $curl --disable --noproxy '*' --fail --silent --max-time 2 `
-            'http://127.0.0.1/.microstacks-sandbox-ready'
-        if ($LASTEXITCODE -eq 0 -and $probe -ceq 'microstacks-wsl-v3' -and
-            (Get-ScheduledTask -TaskName $taskName).State -eq 'Running') {
-            $ready = $true
-            break
-        }
-        Start-Sleep -Seconds 1
-    }
-    if (!$ready) { throw "The Windows edge did not start. Check the scheduled task and $install\edge.log" }
-
-    New-NetFirewallRule -Name $firewallRuleName -DisplayName 'Microstacks Sandbox router ingress' `
-        -Program $bridge -Direction Inbound -Action Allow -Protocol TCP `
-        -Profile $firewallProfile -RemoteAddress $firewallSources -EdgeTraversalPolicy Block | Out-Null
-    $firewallCreated = $true
-
-    $dnsRule = Add-DnsClientNrptRule -Namespace $dnsZone -NameServers '127.0.0.1' -PassThru `
-        -DisplayName 'Microstacks Sandbox' -Comment 'Managed by the Microstacks Windows installer'
-    Clear-DnsClientCache
-    $stackVersion = & (Join-Path $program 'stack.exe') --version
-    if ($LASTEXITCODE -ne 0 -or !$stackVersion) { throw 'Windows stack.exe could not run Stack in the Sandbox' }
-    Set-Content -LiteralPath (Join-Path $install 'bundle.digest') -Value $BundleDigest -Encoding Ascii
-    Set-Content -LiteralPath (Join-Path $install 'dns.rule') -Value $dnsRule.Name -Encoding Ascii
-
+    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+    $launcher = Join-Path $installDir 'stack.exe'
+    Copy-Item -LiteralPath $launcherFile -Destination $launcher -Force
+    [IO.File]::WriteAllText((Join-Path $installDir 'distro.txt'), $Distribution + "`n")
+    & $launcher info
+    if ($LASTEXITCODE -ne 0) { throw "stack.exe could not reach Microstacks in $Distribution" }
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (($userPath -split ';') -notcontains $program) {
-        $newPath = (@($userPath, $program) | Where-Object { $_ }) -join ';'
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-    }
-    if (($env:Path -split ';') -notcontains $program) { $env:Path += ";$program" }
-
-    Write-Host "$stackVersion is ready. Run stack info, then stack deploy github.com/microstacks/wordpress."
-} catch {
-    $installError = $_
-    if ($created) {
-        $log = Join-Path $install 'edge.log'
-        if (Test-Path -LiteralPath $log -PathType Leaf) {
-            Write-Warning "Windows edge log: $log"
-            Get-Content -LiteralPath $log -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-Warning $_ }
-        }
-    }
-    if ($firewallCreated) { Remove-NetFirewallRule -Name $firewallRuleName -ErrorAction SilentlyContinue }
-    if ($tunnelRuleCreated) { Remove-NetFirewallRule -Name $tunnelRuleName -ErrorAction SilentlyContinue }
-    if ($dnsRule) {
-        Remove-DnsClientNrptRule -Name $dnsRule.Name -Force -ErrorAction SilentlyContinue
-        Clear-DnsClientCache -ErrorAction SilentlyContinue
-    }
-    if ($taskCreated) {
-        Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    if ($programCreated) { Remove-Item -LiteralPath $program -Recurse -Force -ErrorAction SilentlyContinue }
-    if ($imported) {
-        & $wsl --unregister $distro | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            $created = $false
-            Write-Warning 'Could not unregister the incomplete Sandbox; its disk was left in place'
-        }
-    }
-    if ($created) {
-        # Do not touch any WSL files after a failed import, which may have left a registered distro.
-        if (Test-Path -LiteralPath (Join-Path $install 'distro')) {
-            Write-Warning "Inspect the incomplete Sandbox installation at $install before retrying"
-        } else {
-            Remove-Item -LiteralPath $install -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
-    throw $installError
+    $entries = @($userPath -split ';' | Where-Object { $_ -and $_ -ne $installDir })
+    [Environment]::SetEnvironmentVariable('Path', ((@($installDir) + $entries) -join ';'), 'User')
+    if (($env:Path -split ';')[0] -ne $installDir) { $env:Path = "$installDir;$env:Path" }
+    Write-Host 'Microstacks is ready. Open a new Command Prompt and run stack.exe info.'
 } finally {
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $work -Recurse -Force
 }
