@@ -9,9 +9,10 @@ $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
 $guest = @('--distribution', 'Microstacks', '--user', 'root', '--exec')
 $routeText = & $wsl @guest /usr/sbin/ip -j -4 route show default dev eth0 | Out-String
 if ($LASTEXITCODE -ne 0) { throw "Unable to read the WSL default route: $routeText" }
-$routes = @(ConvertFrom-Json -InputObject $routeText | Where-Object {
-    $_.PSObject.Properties['gateway']
-} | Sort-Object { if ($_.PSObject.Properties['metric']) { $_.metric } else { 0 } })
+$defaultRoutes = @(foreach ($route in (ConvertFrom-Json -InputObject $routeText)) {
+    if ($route.PSObject.Properties['gateway']) { $route }
+})
+$routes = @($defaultRoutes | Sort-Object { if ($_.PSObject.Properties['metric']) { $_.metric } else { 0 } })
 if ($routes.Count -eq 0) { throw 'No WSL IPv4 gateway on eth0; the Windows preview requires NAT mode' }
 $gateway = [string]$routes[0].gateway
 

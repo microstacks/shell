@@ -57,6 +57,11 @@ if ($LASTEXITCODE -ne 0 -or $guestOS -notmatch '(?m)^ID="?ubuntu"?\r?$' -or
     $guestOS -notmatch '(?m)^VERSION_ID="?24\.04"?\r?$') {
     throw "The Sandbox is not Ubuntu 24.04: $guestOS"
 }
+$expectedArch = @{ AMD64 = 'x86_64'; ARM64 = 'aarch64' }[$env:PROCESSOR_ARCHITECTURE]
+$guestArch = (& $wsl --distribution Microstacks --user root --exec uname -m | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or !$expectedArch -or $guestArch -ne $expectedArch) {
+    throw "Expected a native $expectedArch Sandbox, got $guestArch"
+}
 $hostVersion = (stack --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or !$hostVersion) { throw 'Windows stack --version failed' }
 $guestVersion = (& $wsl --distribution Microstacks --user root --exec /usr/local/bin/stack --version | Out-String).Trim()

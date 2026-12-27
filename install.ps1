@@ -8,7 +8,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^sha256:[a-f0-9]{64}$')]
-    [string] $BundleDigest = 'sha256:fb5a99119a83b26e141c1e9777711597faea3d485b8fd79b3e91a64a164ae788',
+    [string] $BundleDigest,
     [string] $BundleDirectory,
     [string[]] $IngressAllowedFrom,
     [switch] $VerifyOnly
@@ -20,6 +20,11 @@ Set-StrictMode -Version Latest
 $registry = 'https://registry-1.docker.io/v2/microstacks/sandbox'
 $tokenUrl = 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:microstacks/sandbox:pull'
 $artifactType = 'application/vnd.microstacks.sandbox.wsl.v1'
+$bundlePins = @{
+    AMD64 = 'sha256:fb5a99119a83b26e141c1e9777711597faea3d485b8fd79b3e91a64a164ae788'
+    ARM64 = 'sha256:eaeaf527f6946c448def463fcc42742535d602b60896d64f2f04d6077c2d433c'
+}
+$bridgeMachines = @{ AMD64 = 0x8664; ARM64 = 0xaa64 }
 $layerTypes = @{
     'sandbox-rootfs.tar.gz' = 'application/vnd.microstacks.sandbox.wsl.rootfs.v1.tar+gzip'
     'sandbox-bridge.exe' = 'application/vnd.microstacks.sandbox.wsl.bridge.v1.exe'
@@ -55,6 +60,28 @@ function Assert-Digest {
     if ($Expected -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Invalid SHA-256 descriptor' }
     $actual = 'sha256:' + (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -cne $Expected) { throw "Digest verification failed for $(Split-Path -Leaf $File)" }
+}
+
+function Assert-BridgeArchitecture {
+    param([string] $File)
+
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($File))
+    try {
+        if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) {
+            throw 'The Sandbox launcher is not a Windows executable'
+        }
+        $reader.BaseStream.Position = 0x3c
+        $offset = $reader.ReadUInt32()
+        if ($offset -lt 64 -or $offset -gt ($reader.BaseStream.Length - 6)) {
+            throw 'The Sandbox launcher has an invalid PE header'
+        }
+        $reader.BaseStream.Position = $offset
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $bridgeMachines[$arch]) {
+            throw "The Sandbox launcher does not match the $arch PowerShell architecture"
+        }
+    } finally {
+        $reader.Dispose()
+    }
 }
 
 function Get-Bundle {
@@ -104,6 +131,7 @@ function Get-Bundle {
         Assert-Digest $destination $layer.digest
         Write-Host "${id}: Download complete (SHA-256 verified)"
     }
+    Assert-BridgeArchitecture (Join-Path $Directory 'sandbox-bridge.exe')
 }
 
 function Assert-LoopbackPort {
@@ -133,9 +161,12 @@ function Invoke-Wsl {
     if ($LASTEXITCODE -ne 0) { throw "WSL command failed (exit $LASTEXITCODE): $($Arguments[0])" }
 }
 
-if (![Environment]::Is64BitProcess -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-    throw 'Use 64-bit PowerShell on an x64 Windows host'
+$arch = $env:PROCESSOR_ARCHITECTURE
+if (![Environment]::Is64BitProcess -or !$arch -or !$bridgeMachines.ContainsKey($arch) -or
+    ($env:PROCESSOR_ARCHITEW6432 -and $env:PROCESSOR_ARCHITEW6432 -ne $arch)) {
+    throw 'Run native 64-bit PowerShell on x64 or ARM64 Windows'
 }
+if (!$PSBoundParameters.ContainsKey('BundleDigest')) { $BundleDigest = $bundlePins[$arch] }
 if (!$BundleDigest) { throw 'Pass -BundleDigest with the SHA-256 digest of an Ubuntu 24.04 Sandbox bundle' }
 if ($BundleDirectory -and !(Test-Path -LiteralPath $BundleDirectory -PathType Container)) {
     throw "Bundle directory not found: $BundleDirectory"

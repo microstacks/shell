@@ -26,14 +26,22 @@ function Expect-Failure($Expected, $Pin) {
     throw "Expected installer verification to fail: $Expected"
 }
 
-try {
+function Write-BridgeFixture([uint16] $Machine) {
+    $bytes = [byte[]]::new(70)
+    [BitConverter]::GetBytes([uint16]0x5a4d).CopyTo($bytes, 0)
+    [BitConverter]::GetBytes([uint32]64).CopyTo($bytes, 0x3c)
+    [BitConverter]::GetBytes([uint32]0x4550).CopyTo($bytes, 64)
+    [BitConverter]::GetBytes($Machine).CopyTo($bytes, 68)
+    [IO.File]::WriteAllBytes((Join-Path $directory 'sandbox-bridge.exe'), $bytes)
+}
+
+function Write-Manifest {
     $types = @{
         'sandbox-rootfs.tar.gz' = 'application/vnd.microstacks.sandbox.wsl.rootfs.v1.tar+gzip'
         'sandbox-bridge.exe' = 'application/vnd.microstacks.sandbox.wsl.bridge.v1.exe'
     }
     $layers = @(foreach ($name in $types.Keys) {
         $path = Join-Path $directory $name
-        [IO.File]::WriteAllText($path, 'fixture')
         @{
             mediaType = $types[$name]
             digest = Digest $path
@@ -47,12 +55,22 @@ try {
         artifactType = 'application/vnd.microstacks.sandbox.wsl.v1'
         layers = $layers
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifest -Encoding Ascii
-    $pin = Digest $manifest
+    Digest $manifest
+}
+
+try {
+    $machines = @{ AMD64 = 0x8664; ARM64 = 0xaa64 }
+    $arch = $env:PROCESSOR_ARCHITECTURE
+    [IO.File]::WriteAllText((Join-Path $directory 'sandbox-rootfs.tar.gz'), 'fixture')
+    Write-BridgeFixture $machines[$arch]
+    $pin = Write-Manifest
     & $installer -VerifyOnly -BundleDirectory $directory -BundleDigest $pin
     Expect-Failure 'Digest verification failed for manifest.json' ('sha256:' + ('0' * 64))
-    [IO.File]::WriteAllText((Join-Path $directory 'sandbox-bridge.exe'), 'changed')
+    $otherArch = if ($arch -eq 'ARM64') { 'AMD64' } else { 'ARM64' }
+    Write-BridgeFixture $machines[$otherArch]
     Expect-Failure 'Digest verification failed for sandbox-bridge.exe' $pin
-    Write-Host 'PASS: local Sandbox manifest and layer digest verification'
+    Expect-Failure "launcher does not match the $arch PowerShell architecture" (Write-Manifest)
+    Write-Host 'PASS: local Sandbox manifest, layer digests, and launcher architecture'
 } finally {
     Remove-Item -LiteralPath $directory -Recurse -Force
 }

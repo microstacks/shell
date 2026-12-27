@@ -9,7 +9,7 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 - Negotiate larger DNS replies with EDNS and fall back to TCP when needed,
   preserving all addresses and routing records for scaled dependencies.
-- Add an x64 Windows Sandbox preview on Ubuntu 24.04 and WSL 2. Run
+- Add a native x64 and ARM64 Windows Sandbox preview on Ubuntu 24.04 and WSL 2. Run
   `stack` from Windows PowerShell or Command Prompt without Docker Desktop.
   Live Windows installation and ingress validation are still pending.
 - Resolve `host.edge.microstacks.local` to the Windows host's WSL NAT gateway

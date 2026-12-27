@@ -31,7 +31,7 @@ required.
 
 - **macOS:** 14 (Sonoma) or later, on Apple Silicon.
 - **Linux:** Kernel 6.6 or later.
-- **Windows preview:** x64 Windows 11, administrator access for installation,
+- **Windows preview:** x64 or ARM64 Windows 11, administrator access for installation,
   and current WSL 2 with default NAT networking.
 - **Docker:** Docker Engine 27 or later on Linux (29.10.1 or later recommended).
 - **Go:** 1.26 or later (source builds only).
