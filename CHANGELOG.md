@@ -7,22 +7,18 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 ## 0.7.0-alpha
 
-- Negotiate larger DNS replies with EDNS and fall back to TCP when needed,
-  preserving all addresses and routing records for scaled dependencies.
-- Bootstrap official Ubuntu 24.04 on WSL 2 from one Windows install command.
-  The standard Linux installer runs in Ubuntu, and `stack.exe` forwards commands
-  from Windows to that distro. No bundled distro or Docker Desktop is required.
-- Resolve `host.edge.microstacks.local` to the Windows host's WSL NAT gateway
-  from containers in Ubuntu, without per-stack configuration.
-- Store links within a stack as relative paths, so a clone can use any directory
-  name. Links to a different stack require a public GitHub or StackHub HTTPS URL.
-  Rewrite legacy stack-name and local cross-stack references before deploying.
-- Set up a local HTTPS certificate for Microstacks Sandbox on macOS. The
-  installer continues if certificate approval is declined.
-- Keep the wildcard certificate and private key in a read-only volume
-  mounted by HTTPS routers, separate from the shared Overlay files.
-- Pull the digest-pinned macOS Sandbox from Docker Hub by default.
-  Make the shared Overlay volume read-only for deployed blocks.
+- **Windows preview:** Install on Windows 11 (x64 and ARM64) with one
+  PowerShell command. Run `stack.exe` directly from Windows. The installer
+  uses Ubuntu 24.04 on WSL 2; no Docker Desktop is required.
+- **Windows networking:** Named stacks get dedicated loopback addresses
+  and support local HTTPS. In WSL NAT mode, containers can reach the Windows
+  host at `host.edge.microstacks.local`.
+- **DNS:** EDNS and TCP fallback preserve every endpoint in large discovery
+  responses.
+- **Stack links:** Use relative paths within a stack and public GitHub or
+  StackHub HTTPS URLs across stacks. Replace legacy links before deploying.
+- **macOS Sandbox:** Install from a digest-pinned image with optional
+  local HTTPS. Router TLS files and shared Overlay files mount read-only.
 
 ## 0.6.1-alpha
 

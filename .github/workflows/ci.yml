@@ -28,8 +28,6 @@ jobs:
       - run: go test ./cmd/stack-wsl
   test:
     runs-on: ubuntu-latest
-    env:
-      HAS_OVERLAY_READ_TOKEN: ${{ secrets.WINDOWS_EDGE_OVERLAY_READ_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -44,26 +42,14 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: sh tests/installer.sh
-      - name: Read the pinned Windows edge source revision
-        id: windows-edge
-        run: |
-          ref=$(cat .github/windows-edge-overlay-ref)
-          [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
-          printf 'revision=%s\n' "$ref" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        if: ${{ env.HAS_OVERLAY_READ_TOKEN == 'true' }}
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
         with:
-          repository: microstacks/overlay
-          ref: ${{ steps.windows-edge.outputs.revision }}
-          path: overlay-source
-          token: ${{ secrets.WINDOWS_EDGE_OVERLAY_READ_TOKEN }}
-          persist-credentials: false
+          version: '1.5.0'
       - name: Package both Windows and WSL edge architectures
-        if: ${{ env.HAS_OVERLAY_READ_TOKEN == 'true' }}
         run: |
           artifacts=$(mktemp -d)
           trap 'rm -rf "$artifacts"' EXIT
-          sh tests/windows/package.sh v0.7.0-alpha "$artifacts" overlay-source
+          sh tests/windows/package.sh v0.7.0-alpha "$artifacts"
           cd "$artifacts"
           sha256sum -c *.sha256
           for file in stack-windows-*.exe edge-windows-*.exe edge-linux-amd64 edge-linux-arm64; do

@@ -21,8 +21,8 @@ For the architecture and Go API, see the
 This alpha release supports single-node and multi-node Docker Swarms on trusted
 networks. It is intended for evaluation and development.
 
-Microstacks supports **macOS and Linux**. On Windows, use the Linux installer
-inside Ubuntu on WSL 2. The bundled macOS runtime requires Apple Silicon.
+Microstacks supports **macOS and Linux**, with a **Windows preview** on WSL 2.
+The bundled macOS runtime requires Apple Silicon.
 
 On macOS, Microstacks runs Docker Engine in its own VM. Docker Desktop is not
 required.
@@ -44,8 +44,8 @@ Install the published alpha:
 curl -sSL https://install.microstacks.com | sh
 ```
 
-On Windows, run this in Administrator PowerShell as the Windows user who
-will run Stack:
+For the Windows preview, run this in Administrator PowerShell as the Windows
+user who will run Stack:
 
 ```powershell
 irm https://github.com/microstacks/shell/releases/download/v0.7.0-alpha/install.ps1 | iex
