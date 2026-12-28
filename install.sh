@@ -7,7 +7,7 @@
 
 set -eu
 
-version=${MICROSTACKS_VERSION:-v0.6.1-alpha}
+version=${MICROSTACKS_VERSION:-v0.7.0-alpha}
 prefix=${MICROSTACKS_PREFIX:-/usr/local}
 repository=${MICROSTACKS_RELEASE_BASE:-https://github.com/microstacks/shell/releases/download}
 assets=${MICROSTACKS_RELEASE_DIR:-}
@@ -18,12 +18,15 @@ runtime=/usr/local/libexec/microstacks-alpha-dev
 cli=no
 dns=yes
 boot=no
+local_ca=yes
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/microstacks-install.XXXXXX")
 staging=
+ca_staging=
 lock=
 
 cleanup() {
 	if [ -n "$staging" ]; then $sudo rm -rf -- "$staging"; fi
+	if [ -n "$ca_staging" ]; then $sudo rm -rf -- "$ca_staging"; fi
 	if [ -n "$lock" ]; then $sudo rmdir -- "$lock"; fi
 	rm -rf "$temporary"
 }
@@ -35,11 +38,18 @@ fail() {
 	exit 1
 }
 
+authorize() {
+	[ -n "$sudo" ] || return 0
+	printf 'Administrator access is required to %s. Press Ctrl+C to cancel.\n' "$1" >&2
+	$sudo -v || fail "administrator access was not granted; no changes were made"
+}
+
 for option do
 	case "$option" in
 		--cli-only) cli=yes ;;
 		--external-dns) dns=no ;;
 		--sandbox-startup) boot=yes ;;
+		--without-local-ca) local_ca=no ;;
 		*) fail "unknown option: $option" ;;
 	esac
 done
@@ -55,8 +65,8 @@ else
 	esac
 fi
 case "$version" in
-	v[0-9]*) ;;
-	*) fail "MICROSTACKS_VERSION must be an exact version tag" ;;
+	alpha|v[0-9]*) ;;
+	*) fail "MICROSTACKS_VERSION must be alpha or an exact version tag" ;;
 esac
 case "$prefix/" in
 	*/../*|*/./*) fail "MICROSTACKS_PREFIX must not contain . or .." ;;
@@ -137,7 +147,7 @@ registry() {
 
 manifest() {
 	case "$architecture" in
-		arm64) pinned=sha256:b5e35edcddbdc5159ab7b6e21ff9e64171df85a3ad1bcd6744972ad4e28bacca ;;
+		arm64) pinned=sha256:ac6e7d3b7c1e80dbfb3ededac1664cc3c57f4334cb85dbf6e02452991082db60 ;;
 		*) fail "this alpha does not provide a macOS runtime for $architecture" ;;
 	esac
 	origin=https://registry-1.docker.io/v2/microstacks/sandbox
@@ -225,7 +235,12 @@ guest=192.168.64.3
 if ! ifconfig lo0 | grep -q 'inet 127\.0\.6\.7 '; then
 	ifconfig lo0 inet 127.0.6.7/32 alias
 fi
-"$1/bin/runtime" stackhub-tunnel --target "$guest:1983" &
+relay_command=relay
+# Older published Sandbox bundles only recognize the previous command name.
+if ! "$1/bin/runtime" "$relay_command" --help >/dev/null 2>&1; then
+	relay_command=stackhub-tunnel
+fi
+"$1/bin/runtime" "$relay_command" --target "$guest:1983" &
 relay=$!
 trap 'kill "$relay" 2>/dev/null || true' EXIT
 trap 'exit 0' HUP INT TERM
@@ -253,10 +268,12 @@ PLIST
 
 bundle() {
 	bundle_file=$temporary/runtime.tar.gz
-	if [ -n "$assets" ]; then
-		bundle_asset=microstacks-runtime-darwin-$architecture.tar.gz
+	bundle_asset=microstacks-runtime-darwin-$architecture.tar.gz
+	local_bundle=no
+	if [ -n "$assets" ] && { [ -e "$assets/$bundle_asset" ] || [ -e "$assets/$bundle_asset.sha256" ]; }; then
 		download "$bundle_asset"
 		bundle_file=$temporary/$bundle_asset
+		local_bundle=yes
 	else
 		manifest
 	fi
@@ -272,7 +289,7 @@ bundle() {
 		if curl --noproxy '*' -fs --max-time 2 "$manager/_ping" >/dev/null; then
 			fail "a manager is already listening at $manager; stop it before installing the runtime"
 		fi
-		if [ -z "$assets" ]; then
+		if [ "$local_bundle" = no ]; then
 			pull
 		fi
 		unpack "$bundle_file"
@@ -295,9 +312,156 @@ bundle() {
 		$sudo mv "$staging" "$runtime"
 		staging=
 	fi
-	printf 'Starting the Microstacks Docker VM...\n'
+	printf 'Starting the Microstacks Sandbox...\n'
 	startup
 	wait_for_runtime
+}
+
+install_sandbox_tls() {
+	ca=$1
+	docker=$runtime/bin/docker
+	engine=tcp://127.0.6.7:1983
+	helper=microstacks/init:latest
+	if ! helper_id=$("$docker" -H "$engine" image inspect --format '{{.Id}}' "$helper" 2>/dev/null); then
+		# Sandbox boot no longer pulls the old init agent or loads its image.
+		$sudo "$docker" -H "$engine" load --quiet --input "$runtime/boot/images.tar" >/dev/null ||
+			fail "could not load the bundled Sandbox TLS helper"
+		helper_id=$("$docker" -H "$engine" image inspect --format '{{.Id}}' "$helper") ||
+			fail "bundled Sandbox images are missing the TLS helper"
+	fi
+	$sudo /usr/bin/env COPYFILE_DISABLE=1 /usr/bin/tar -cf - -C "$ca" wildcard.crt wildcard.key |
+		"$docker" -H "$engine" run --rm --pull=never --network none -i --user 0 \
+			--mount type=volume,source=microstacks-local-tls,target=/tls,volume-nocopy \
+			--entrypoint /bin/sh "$helper_id" -ec '
+				umask 077
+				destination=/tls
+				stage=$(mktemp -d "$destination/.staging.XXXXXXXX")
+				trap "rm -rf -- \"\$stage\"" EXIT
+				tar -xf - -C "$stage" wildcard.crt wildcard.key
+				[ -s "$stage/wildcard.crt" ] && [ -s "$stage/wildcard.key" ] || exit 1
+				chmod 600 "$stage/wildcard.key"
+				cat > "$stage/Caddyfile" <<"CADDY"
+{
+	auto_https disable_redirects
+}
+
+http://{$DOMAIN}:80 {
+	bind {$BIND_ADDRESS:0.0.0.0}
+	reverse_proxy 127.0.0.1:80
+}
+
+https://{$DOMAIN}:443 {
+	bind {$BIND_ADDRESS:0.0.0.0}
+	tls /run/microstacks/tls/local/wildcard.crt /run/microstacks/tls/local/wildcard.key
+	reverse_proxy 127.0.0.1:80
+}
+CADDY
+				if [ -e "$destination/local" ] || [ -L "$destination/local" ]; then
+					[ -d "$destination/local" ] && [ ! -L "$destination/local" ] &&
+						cmp -s "$stage/wildcard.key" "$destination/local/wildcard.key" || exit 1
+					if ! cmp -s "$stage/Caddyfile" "$destination/local/Caddyfile"; then
+						# Accept only the previous installer-generated Caddyfile on upgrade.
+						sed "s|/run/microstacks/tls/local/wildcard\.crt|/overlay/microstacks-local.crt|" \
+							"$stage/Caddyfile" > "$stage/previous-Caddyfile"
+						cmp -s "$stage/previous-Caddyfile" "$destination/local/Caddyfile" || exit 1
+					fi
+					mv -fT "$stage/wildcard.crt" "$destination/local/wildcard.crt"
+					mv -fT "$stage/Caddyfile" "$destination/local/Caddyfile"
+				else
+					mv -T "$stage" "$destination/local"
+				fi
+			' || fail "could not provision the Sandbox router TLS volume"
+}
+
+trust_sandbox_ca() {
+	ca=$runtime/local-ca
+	ca_receipt=$runtime/local-ca.receipt
+	keychain=/Library/Keychains/System.keychain
+	if ! $sudo test -e "$ca" && ! $sudo test -L "$ca"; then
+		[ ! -e "$ca_receipt" ] && [ ! -L "$ca_receipt" ] ||
+			fail "the recorded local CA is missing; refusing to replace it"
+		ca_staging=$($sudo mktemp -d "$runtime/local-ca.staging.XXXXXXXX") || fail "could not stage the local CA"
+		$sudo /bin/sh -ec '
+			umask 077
+			cd "$1"
+			cat > root.cnf <<"CNF"
+[req]
+prompt = no
+distinguished_name = dn
+x509_extensions = root
+[dn]
+CN = Microstacks Sandbox Local CA
+[root]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+nameConstraints = critical,permitted;DNS:.microstacks.local
+subjectKeyIdentifier = hash
+CNF
+			/usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out root.key
+			/usr/bin/openssl req -new -x509 -sha256 -days 3650 -config root.cnf -key root.key -out root.crt
+			cat > wildcard.cnf <<"CNF"
+[req]
+prompt = no
+distinguished_name = dn
+[dn]
+CN = *.microstacks.local
+[server]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:*.microstacks.local
+CNF
+			/usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out wildcard.key
+			/usr/bin/openssl req -new -sha256 -config wildcard.cnf -key wildcard.key -out wildcard.csr
+			serial=$(/usr/bin/openssl rand -hex 16)
+			/usr/bin/openssl x509 -req -sha256 -days 365 -in wildcard.csr -out wildcard.crt \
+				-CA root.crt -CAkey root.key -set_serial "0x$serial" -extfile wildcard.cnf -extensions server
+			rm -f root.cnf wildcard.cnf wildcard.csr
+		' sh "$ca_staging" || fail "could not generate the local CA"
+		$sudo mv "$ca_staging" "$ca"
+		ca_staging=
+	fi
+	$sudo /bin/sh -ec '
+		[ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -f %u:%Lp "$1")" = 0:700 ]
+		for file in "$1/root.key" "$1/root.crt" "$1/wildcard.key" "$1/wildcard.crt"; do
+			[ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -f %u:%Lp "$file")" = 0:600 ] || exit 1
+		done
+	' sh "$ca" || fail "untrusted local CA directory or files: $ca"
+	certificate=$ca/root.crt
+	fingerprint_line=$($sudo /usr/bin/openssl x509 -in "$certificate" -noout -sha256 -fingerprint) ||
+		fail "could not inspect the local CA certificate"
+	ca_hash=$(printf '%s' "${fingerprint_line#*=}" | tr -d ':' | tr 'a-f' 'A-F')
+	case "$ca_hash" in *[!A-F0-9]*) fail "invalid local CA fingerprint" ;; esac
+	[ "${#ca_hash}" = 64 ] || fail "invalid local CA fingerprint length"
+	if [ -e "$ca_receipt" ] || [ -L "$ca_receipt" ]; then
+		[ -f "$ca_receipt" ] && [ ! -L "$ca_receipt" ] && [ "$(stat -f %u "$ca_receipt")" = 0 ] &&
+			grep -qx 'microstacks-local-ca-v1' "$ca_receipt" && grep -qx "sha256=$ca_hash" "$ca_receipt" ||
+			fail "local CA receipt does not match the current certificate"
+	fi
+	install_sandbox_tls "$ca"
+	if [ -f "$ca_receipt" ] &&
+		/usr/bin/security find-certificate -a -Z "$keychain" 2>/dev/null | grep -Fxq "SHA-256 hash: $ca_hash" &&
+		$sudo /usr/bin/security verify-cert -q -L -p ssl -k "$keychain" \
+			-n sandbox-check.microstacks.local -c "$ca/wildcard.crt" >/dev/null 2>&1; then
+		printf 'The Microstacks local CA is already installed.\n'
+		return
+	fi
+	# Record ownership before changing trust, so interrupted installs can be uninstalled.
+	printf 'microstacks-local-ca-v1\nsha256=%s\n' "$ca_hash" > "$temporary/local-ca.receipt"
+	$sudo install -o root -g wheel -m 0644 "$temporary/local-ca.receipt" "$ca_receipt"
+	printf 'Trust the self-signed Sandbox root certificate to enable local HTTPS.\nPlease enter your password when prompted.\n'
+	approved=no
+	# Ctrl+C here cancels optional certificate approval, not installation.
+	trap ':' INT
+	if $sudo /usr/bin/security add-trusted-cert -d -r trustRoot -p ssl -k "$keychain" "$certificate"; then
+		approved=yes
+	fi
+	trap 'exit 1' INT
+	if [ "$approved" = yes ]; then
+		printf 'Local CA trusted.\n'
+	else
+		printf 'Warning: Stacks that require HTTPS will not work.\n' >&2
+	fi
 }
 
 ready() {
@@ -545,6 +709,7 @@ if [ "$boot" = yes ]; then
 		[ -x "$binary" ] && [ -f "$binary" ] && [ ! -L "$binary" ] &&
 			[ "$(stat -f %u "$binary")" = 0 ] || fail "untrusted Sandbox executable: $binary"
 	done
+	authorize "configure the Sandbox to start automatically"
 	reserve
 	startup
 	wait_for_runtime
@@ -554,8 +719,6 @@ fi
 
 asset=stack-${system}-${architecture}
 stack=$prefix/bin/stack
-download "$asset"
-digest=$actual
 
 if [ "$system" = linux ] && { [ -e "$stack" ] || [ -L "$stack" ]; }; then
 	[ -f "$stack" ] && [ ! -L "$stack" ] &&
@@ -563,13 +726,23 @@ if [ "$system" = linux ] && { [ -e "$stack" ] || [ -L "$stack" ]; }; then
 		fail "$stack is not a Microstacks executable; use a different MICROSTACKS_PREFIX"
 fi
 
-if [ "$system:$cli" = linux:no ]; then
-	if [ "$dns" = yes ]; then
+case "$system:$cli:$dns" in
+	darwin:no:*) authorize "set up and run the Microstacks Sandbox" ;;
+	darwin:yes:*) authorize "update the Stack CLI in $prefix/bin" ;;
+	linux:yes:*) authorize "install the Stack CLI in $prefix/bin" ;;
+	linux:no:yes)
 		command -v resolvectl >/dev/null 2>&1 &&
 			command -v systemctl >/dev/null 2>&1 &&
 			systemctl is-active --quiet systemd-resolved.service ||
 			fail "split DNS requires an active systemd-resolved; use --external-dns for a manually managed resolver"
-	fi
+		authorize "install Docker and system tools, configure DNS, and install the Stack CLI" ;;
+	linux:no:no) authorize "install Docker and system tools and install the Stack CLI" ;;
+esac
+
+download "$asset"
+digest=$actual
+
+if [ "$system:$cli" = linux:no ]; then
 	tools || fail "could not install Linux DNS and network utilities"
 	chmod 0755 "$temporary/$asset"
 	engine
@@ -604,6 +777,7 @@ if [ "$system" = darwin ]; then
 			$sudo install -o root -g wheel -m 0644 "$temporary/resolver" "$resolver_file"
 			managed=managed
 		fi
+		if [ "$local_ca" = yes ]; then trust_sandbox_ca; fi
 	fi
 	if [ "$recorded" = yes ] && grep -qx 'resolver=managed' "$receipt"; then
 		managed=managed

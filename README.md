@@ -21,8 +21,8 @@ For the architecture and Go API, see the
 This alpha release supports single-node and multi-node Docker Swarms on trusted
 networks. It is intended for evaluation and development.
 
-Microstacks supports **macOS and Linux only**. The bundled macOS runtime
-requires Apple Silicon.
+Microstacks supports **macOS and Linux**, with a **Windows preview** on WSL 2.
+The bundled macOS runtime requires Apple Silicon.
 
 On macOS, Microstacks runs Docker Engine in its own VM. Docker Desktop is not
 required.
@@ -31,6 +31,8 @@ required.
 
 - **macOS:** 14 (Sonoma) or later, on Apple Silicon.
 - **Linux:** Kernel 6.6 or later.
+- **Windows:** x64 or ARM64 Windows 11 with Ubuntu 24.04 on WSL 2 and systemd
+  enabled inside Ubuntu. The Windows host gateway alias requires WSL NAT mode.
 - **Docker:** Docker Engine 27 or later on Linux (29.10.1 or later recommended).
 - **Go:** 1.26 or later (source builds only).
 
@@ -42,12 +44,88 @@ Install the published alpha:
 curl -sSL https://install.microstacks.com | sh
 ```
 
+For the Windows preview, run this in Administrator PowerShell as the Windows
+user who will run Stack:
+
+```powershell
+irm https://github.com/microstacks/shell/releases/download/v0.7.0-alpha/install.ps1 | iex
+```
+
+The installer sets up WSL 2 and official Ubuntu 24.04 when missing, runs the
+standard Linux installer in Ubuntu, and puts `stack.exe` on your Windows PATH.
+It assigns each `*.microstacks.local` stack a dedicated Windows loopback address.
+The Windows edge listens on the router's published ports and carries traffic
+over a reverse tunnel from WSL, including HTTPS and other TCP protocols.
+Approve the Sandbox CA when prompted to enable trusted HTTPS
+for all Windows users on the machine. Declining does not stop the installation, but stacks
+that require trusted HTTPS may not work.
+It reuses an existing Ubuntu 24.04 WSL 2 distro. If Windows requests a reboot,
+restart and run the same command again. Then open a new Command Prompt and
+run `stack.exe info`. The launcher runs the Linux CLI as root inside Ubuntu
+for local Docker access, not as an administrator on Windows.
+
+For a manual install without the Windows launcher, open Ubuntu with
+`wsl -d Ubuntu-24.04` (use the registered name from `wsl -l -v` if it differs).
+
+Inside Ubuntu, check that `ps -p 1 -o comm=` prints `systemd`.
+See [Microsoft's systemd setup instructions](https://learn.microsoft.com/windows/wsl/systemd)
+if systemd is not enabled. Run the standard Linux installer:
+
+```sh
+curl -fsSL https://install.microstacks.com | sh -s -- --external-dns
+sudo stack info
+```
+
+`--external-dns` leaves Ubuntu's resolver alone. No bundled distro,
+Microstacks VM, or Docker Desktop is required. Use `0.0.0.0` at deploy time
+to test ingress inside Ubuntu, then
+open the app from Ubuntu at `http://127.0.0.1`. The manual Linux-only setup does
+not configure Windows-side `.local` DNS or trusted HTTPS. The Windows installer
+keeps named stacks on loopback. A deployment explicitly bound to `0.0.0.0`
+can use Windows LAN addresses, subject to the host firewall.
+The [gateway DNS smoke test](tests/windows/host-edge-dns.sh) runs inside Ubuntu
+and checks `host.edge.microstacks.local` from a disposable container.
+
+On macOS, the installer creates a private certificate authority for Microstacks
+Sandbox. macOS may prompt separately to approve it for HTTPS. The installer
+still finishes if approval is declined; stacks that require trusted HTTPS
+will not work until the certificate is approved. To skip approval entirely, pass
+`--without-local-ca` to the installer.
+
+The CA signing key stays on the Mac. The wildcard server certificate, its key,
+and the Caddyfile are in the `microstacks-local-tls` volume. HTTPS routers mount
+that volume read-only, and HTTP-only routers are unchanged. Try the
+[local HTTPS example](examples/local-https) from a checkout of this repository:
+
+```sh
+stack deploy "$PWD/examples/local-https" local-https.microstacks.local
+curl -f https://local-https.microstacks.local/
+```
+
 For source development:
 
 ```sh
 go build -o build/stack .
 go test ./...
 ```
+
+## Block Links
+
+A `link` in a `.block` is relative to that manifest's directory. For
+example, `config/redis/.block` uses `"link": "../../redis"` to refer to
+`redis/.block` in the same stack. Point at `.stack` to link to its router
+instead of its root block. From the workspace, create a link by running:
+
+```sh
+stack import ./example/redis example/config/redis
+```
+
+Links to another stack must use a public GitHub or StackHub HTTPS URL.
+They reference the other stack's router and do not deploy it. Absolute
+paths, paths leaving the checkout, and legacy `stack-name/block` manifest
+references are not accepted. From inside a checkout, use `stack ls -r .` or
+`stack deploy . example.microstacks.local`. An explicit domain lets you deploy
+even when the directory name itself is not a valid DNS label.
 
 ## WordPress and MySQL
 

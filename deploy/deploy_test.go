@@ -28,6 +28,15 @@ func TestParseAllowsDefaultDomain(t *testing.T) {
 	}
 }
 
+func TestParsePreservesFilesystemPath(t *testing.T) {
+	for _, path := range []string{".", "..", "checkout."} {
+		current, err := parse(cli.Args{path, "demo.microstacks.local"})
+		if err != nil || current.control != path {
+			t.Errorf("parse(%q) = %+v, %v; want path unchanged", path, current, err)
+		}
+	}
+}
+
 func TestParseDomain(t *testing.T) {
 	current, err := parse(cli.Args{"wordpress", "WP.Home.LOCAL."})
 	if err != nil {

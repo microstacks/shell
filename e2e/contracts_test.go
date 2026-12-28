@@ -7,7 +7,6 @@
 package e2e
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -109,20 +108,15 @@ func deployment(t *testing.T, binary string, environment []string, cluster testb
 	stack, domain := current.control, current.domain
 	provider := "provider-" + domain
 	t.Cleanup(func() { _, _ = current.run.execute(time.Minute, "kill", "-r", provider) })
-	workspace, err := filepath.EvalSymlinks(current.run.directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	steps.command("Map nested deployment dependency", "map", "caddy:2", "nested")
 	steps.command("Create nested service root", "import", "nginx:alpine", "nested/")
 	steps.command("Map direct deployment dependency", "map", "redis:alpine", "provider")
 	steps.command("Create deployment service root", "import", "alpine:3.22", "provider/", "--", "sleep", "infinity")
 	steps.command("Create deployment service child", "import", "alpine:3.22", "provider/worker", "--", "sleep", "infinity")
-	steps.command("Link nested deployment dependency", "import", "./nested", "provider/nested")
+	steps.command("Link published deployment dependency", "import", wordpressLink, "provider/nested")
 	steps.command("Map deployment application", "map", "caddy:2", stack)
 	steps.command("Create deployment component root", "mount", "nginx:alpine", stack+"/")
-	steps.command("Link deployment dependency", "import", "./provider", stack+"/database")
+	steps.command("Link deployment dependency", "import", wordpressLink, stack+"/database")
 	steps.command("Inspect filesystem application router", "inspect", stack)
 	steps.excludes("Filesystem router has no deployment IP", "com.microstacks.edge.address")
 	steps.command("Inspect private dependency router", "inspect", "provider")
@@ -131,13 +125,13 @@ func deployment(t *testing.T, binary string, environment []string, cluster testb
 	const header = `^TYPE\s+IMAGE\s+HASH\s+BLOCK`
 	steps.command("List filesystem application block stack", "ls", "-r", stack)
 	steps.includes("Filesystem application contains component root", stack+"/\n")
-	steps.includes("Filesystem application retains dependency link", stack+"/database -> "+filepath.Join(workspace, "provider"))
+	steps.includes("Filesystem application retains dependency link", stack+"/database -> "+wordpressLink)
 	steps.matches("Filesystem application uses passive Block Stack columns", header)
 	steps.excludes("Filesystem application has no vector state", "VECTORS")
 	steps.command("List filesystem dependency block stack", "ls", "-r", "provider")
 	steps.includes("Filesystem dependency contains service root", "provider/\n")
 	steps.includes("Filesystem dependency contains service child", "provider/worker")
-	steps.includes("Filesystem dependency retains nested link", "provider/nested -> "+filepath.Join(workspace, "nested"))
+	steps.includes("Filesystem dependency retains nested link", "provider/nested -> "+wordpressLink)
 	steps.matches("Filesystem dependency uses passive Block Stack columns", header)
 	steps.excludes("Filesystem dependency has no vector state", "VECTORS")
 	steps.command("List filesystem nested block stack", "ls", "-r", "nested")
@@ -212,7 +206,7 @@ func late(t *testing.T, binary string, environment []string, cluster testbed) {
 	}
 	var before, after []string
 	steps.step("Capture vectors before late dependency", func(t *testing.T) { before = snapshot(t) })
-	steps.command("Add dependency after vectors are running", "import", "./provider", stack+"/redis")
+	steps.command("Add dependency after vectors are running", "import", wordpressLink, stack+"/redis")
 	steps.step("Capture vectors after late dependency", func(t *testing.T) { after = snapshot(t) })
 	steps.step("Late dependency leaves existing vectors unchanged", func(t *testing.T) {
 		if !slices.Equal(before, after) {
@@ -241,11 +235,6 @@ func composition(t *testing.T, binary string, environment []string) {
 	t.Helper()
 	current := example(t, binary, environment, "composition")
 	steps := checks{t: t, run: current.run}
-	workspace, err := filepath.EvalSymlinks(current.run.directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	steps.command("Map composition source router", "map", "caddy:2", "source")
 	steps.command("Mount composition source root", "mount", "nginx:alpine", "source/")
 	steps.command("Mount composition source component", "mount", "nginx:alpine", "source/a")
@@ -271,15 +260,16 @@ func composition(t *testing.T, binary string, environment []string) {
 	steps.command("Import service-root dependency", "import", "image://redis:alpine", "provider/")
 	steps.command("Import child into service root", "import", "alpine:3.22", "provider/worker", "--", "sleep", "infinity")
 	steps.reject("Reject component child in service root", "mount", "nginx:alpine", "provider/admin")
-	steps.command("Mount component dependency", "mount", "./source", "target/component/domain")
-	steps.command("Import service dependency", "import", "./provider", "target/service/domain")
+	steps.command("Mount component dependency", "mount", wordpressLink, "target/component/domain")
+	steps.command("Import service dependency", "import", wordpressLink, "target/service/domain")
 	steps.reject("Reject nested component dependency", "mount", "./source/a", "target/component/nested")
 	steps.reject("Reject nested service dependency", "import", "./provider/worker", "target/service/nested")
 	steps.reject("Reject nested block exposed as domain", "map", "./source/a", "invalid")
-	steps.command("Expose router as alias", "map", "./source", "alias")
+	steps.reject("Reject local stack exposed as domain", "map", "./source", "invalid")
+	steps.command("Expose public router as alias", "map", wordpressLink, "alias")
 	steps.command("List domain contracts", "ls", "-r", "target")
-	steps.includes("Component dependency targets Block Stack path", "target/component/domain -> "+filepath.Join(workspace, "source"))
-	steps.includes("Service dependency targets Block Stack path", "target/service/domain -> "+filepath.Join(workspace, "provider"))
+	steps.includes("Component dependency targets public URL", "target/component/domain -> "+wordpressLink)
+	steps.includes("Service dependency targets public URL", "target/service/domain -> "+wordpressLink)
 	steps.command("Inspect service domain link", "inspect", "target/service/domain")
 	steps.includes("Service domain link remains transport", `"type": "service"`)
 	steps.command("Remove composition target", "rm", "-r", "target")
@@ -314,31 +304,26 @@ func cycles(t *testing.T, binary string, environment []string) {
 	t.Helper()
 	current := example(t, binary, environment, "cycles")
 	steps := checks{t: t, run: current.run}
-	workspace, err := filepath.EvalSymlinks(current.run.directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	steps.command("Map self cycle router", "map", "caddy:2", "self")
 	steps.command("Mount self cycle root", "mount", "nginx:alpine", "self/")
 	steps.command("Mount self cycle component", "mount", "nginx:alpine", "self/a")
 	steps.command("Import self cycle service", "import", "redis:alpine", "self/db")
-	steps.command("Mount router self link", "mount", "self", "self/router-self")
-	steps.command("Mount root self link", "mount", "self/", "self/root-self")
-	steps.command("Mount component self link", "mount", "self/a", "self/a/self")
-	steps.command("Import service self link", "import", "self/db", "self/db/self")
-	steps.command("Export router to itself", "mount", "self", "self")
-	steps.command("Export root to itself", "mount", "self/", "self/")
-	steps.command("Export component to itself", "mount", "self/a", "self/a")
-	steps.command("Import service to itself", "import", "self/db", "self/db")
+	steps.command("Mount router self link", "mount", "./self/.stack", "self/router-self")
+	steps.command("Mount root self link", "mount", "./self/", "self/root-self")
+	steps.command("Mount component self link", "mount", "./self/a", "self/a/self")
+	steps.command("Import service self link", "import", "./self/db", "self/db/self")
+	steps.command("Export router to itself", "mount", "./self/.stack", "self")
+	steps.command("Export root to itself", "mount", "./self/", "self/")
+	steps.command("Export component to itself", "mount", "./self/a", "self/a")
+	steps.command("Import service to itself", "import", "./self/db", "self/db")
 	steps.command("List self cycle domain", "ls", "-r", "self")
 	steps.includes("Self cycle domain still lists root", "self/\n")
 	steps.includes("Self cycle domain still lists component", "self/a\n")
 	steps.includes("Self cycle domain still lists service", "self/db\n")
-	steps.includes("Self cycle domain lists router self link", "self/router-self -> self")
-	steps.includes("Self cycle domain normalizes root self link", "self/root-self -> self")
-	steps.includes("Self cycle domain lists component self link", "self/a/self -> self/a")
-	steps.includes("Self cycle domain lists service self link", "self/db/self -> self/db")
+	steps.includes("Self cycle domain lists router self link", "self/router-self -> ../.stack")
+	steps.includes("Self cycle domain lists root self link", "self/root-self -> ..")
+	steps.includes("Self cycle domain lists component self link", "self/a/self -> ..")
+	steps.includes("Self cycle domain lists service self link", "self/db/self -> ..")
 	steps.command("Remove self cycle domain recursively", "rm", "-r", "self")
 
 	steps.command("Map left cycle router", "map", "caddy:2", "left")
@@ -349,31 +334,23 @@ func cycles(t *testing.T, binary string, environment []string) {
 	steps.command("Mount right cycle root", "mount", "alpine:3.22", "right/", "--", "sleep", "infinity")
 	steps.command("Mount right cycle component", "mount", "nginx:alpine", "right/a")
 	steps.command("Import right cycle service", "import", "redis:alpine", "right/db")
-	steps.command("Mount right router under left", "mount", "./right", "left/right-router")
-	steps.command("Mount left router under right cycle", "mount", "./left", "right/left-router")
-	steps.command("Mount right router path under left", "mount", "./right/", "left/right-router-path")
-	steps.command("Mount left router path under right cycle", "mount", "./left/", "right/left-router-path")
+	steps.reject("Reject local router in another stack", "mount", "./right/.stack", "left/right-router")
+	steps.reject("Reject reverse local router link", "mount", "./left/.stack", "right/left-router")
 	steps.reject("Reject right component under left", "mount", "./right/a", "left/right-component")
 	steps.reject("Reject left component under right cycle", "mount", "./left/a", "right/left-component")
 	steps.reject("Reject right service under left", "import", "./right/db", "left/right-service")
 	steps.reject("Reject left service under right cycle", "import", "./left/db", "right/left-service")
 	steps.command("List left cycle domain", "ls", "-r", "left")
-	steps.includes("Left cycle domain lists right router link", "left/right-router -> "+filepath.Join(workspace, "right"))
-	steps.includes("Left cycle domain normalizes right router path", "left/right-router-path -> "+filepath.Join(workspace, "right"))
+	steps.excludes("Left cycle domain excludes right router link", "left/right-router")
 	steps.excludes("Left cycle domain excludes right component link", "left/right-component")
 	steps.excludes("Left cycle domain excludes right service link", "left/right-service")
 	steps.command("List right cycle domain", "ls", "-r", "right")
 	steps.includes("Right cycle domain keeps root", "right/\n")
 	steps.includes("Right cycle domain keeps component", "right/a")
 	steps.includes("Right cycle domain keeps service", "right/db")
-	steps.includes("Right cycle domain lists left router link", "right/left-router -> "+filepath.Join(workspace, "left"))
-	steps.includes("Right cycle domain normalizes left router path", "right/left-router-path -> "+filepath.Join(workspace, "left"))
+	steps.excludes("Right cycle domain excludes left router link", "right/left-router")
 	steps.excludes("Right cycle domain excludes left component link", "right/left-component")
 	steps.excludes("Right cycle domain excludes left service link", "right/left-service")
-	steps.command("Remove left router link from right", "rm", "right/left-router")
-	steps.command("Remove left router path from right", "rm", "right/left-router-path")
-	steps.command("Remove right router link from left", "rm", "left/right-router")
-	steps.command("Remove right router path from left", "rm", "left/right-router-path")
 	steps.command("Remove right cycle domain recursively", "rm", "-r", "right")
 	steps.command("Remove left cycle domain recursively", "rm", "-r", "left")
 }

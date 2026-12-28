@@ -21,6 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz
+          checksum: a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
@@ -38,8 +42,9 @@ jobs:
             found { print }
             END { if (!found) exit 1 }
           ' CHANGELOG.md > release-notes.md
-          printf '\nShell build: `%s`\n' "$GITHUB_SHA" >> release-notes.md
+          printf 'Shell build: `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           sh -n artifacts/install.sh
+          sh tests/windows/package.sh "$GITHUB_REF_NAME" artifacts
           (cd artifacts && sha256sum install.sh > install.sh.sha256)
           go test ./...
           sh tests/installer.sh

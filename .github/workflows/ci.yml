@@ -8,13 +8,24 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
+  windows-setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: .\tests\windows\wsl-setup.ps1
+        shell: powershell
+      - run: go test ./cmd/stack-wsl
   test:
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +42,21 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: sh tests/installer.sh
-      - name: Smoke test a fresh Linux install with a delayed Swarm bridge
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz
+          checksum: a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6
+      - name: Package both Windows and WSL edge architectures
+        run: |
+          artifacts=$(mktemp -d)
+          trap 'rm -rf "$artifacts"' EXIT
+          sh tests/windows/package.sh v0.7.0-alpha "$artifacts"
+          cd "$artifacts"
+          sha256sum -c *.sha256
+          for file in stack-windows-*.exe edge-windows-*.exe edge-linux-amd64 edge-linux-arm64; do
+            grep -F "sha256:$(cut -d ' ' -f 1 "$file.sha256")" install.ps1
+          done
+      - name: Smoke test Linux installation and Ubuntu loopback ingress
         timeout-minutes: 15
         run: |
           assets=$(mktemp -d)
@@ -41,3 +66,4 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -o "$assets/slowbridge" ./tests/fixtures/slowbridge
           (cd "$assets" && sha256sum "$binary" > "$binary.sha256")
           MICROSTACKS_RELEASE_DIR="$assets" MICROSTACKS_TEST_DELAY_GWBRIDGE=1 sh tests/linux.sh ubuntu-external-dns
+          MICROSTACKS_RELEASE_DIR="$assets" sh tests/linux.sh ubuntu-wsl

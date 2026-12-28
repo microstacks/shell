@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
+	"strings"
 
 	"github.com/microstacks/shell/cast"
 	"github.com/microstacks/shell/source"
@@ -42,21 +44,16 @@ func Create(context *cli.Context, reference string, destination string, kind str
 	domain := ""
 	sourcePath := ""
 	if input.Type == source.Local {
-		input, err = input.Rebase(registry.Root, stack.Location)
-		if err != nil {
-			return err
+		sourcePath, err = relativeSource(input, stack.Location)
+		domain = network
+		if err == nil {
+			child, err = registry.Resolve(domain + sourcePath)
 		}
-		child, err = registry.Lookup(input, stack.Location)
-		domain = input.Name()
-		reference = input.Value
 	} else if input.Type == source.Remote {
 		child, err = registry.Lookup(input)
 		domain = input.Name()
 	} else {
-		domain, sourcePath, err = sourceLocation(reference, destination)
-		if err == nil {
-			child, err = registry.Resolve(reference)
-		}
+		return fmt.Errorf("link source must be a relative block path such as ./%s/redis or a public HTTPS URL", network)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %s: %v", ErrSourceNotFound, reference, err)
@@ -70,7 +67,7 @@ func Create(context *cli.Context, reference string, destination string, kind str
 		return fmt.Errorf("unsupported link kind: %s", kind)
 	}
 
-	if same(registry, destination, spec.Hash) {
+	if input.Type == source.Local && same(registry, destination, spec.Hash) {
 		return self(child, kind)
 	}
 
@@ -88,7 +85,7 @@ func Create(context *cli.Context, reference string, destination string, kind str
 			block.Scale(0),
 		)
 		base = contract(base, spec.Endpoints)
-		if input.Type == source.Local || input.Type == source.Remote {
+		if input.Type == source.Remote {
 			base, _ = (block.Label{Key: source.Label, Value: reference}).Apply(base)
 		}
 		wrapped := cast.Block(base)
@@ -147,13 +144,34 @@ func contract(target block.Block, endpoints []block.Endpoint) block.Block {
 	return target
 }
 
-func sourceLocation(source string, destination string) (string, string, error) {
-	domain, location := block.Parse(source)
-	target, _ := block.Parse(destination)
-	if domain == "" || domain != target {
-		return "", "", fmt.Errorf("internal source must be rooted in destination Block Stack %s: %s", target, source)
+func relativeSource(input source.Source, root string) (string, error) {
+	if input.Value != "." && input.Value != ".." &&
+		!strings.HasPrefix(input.Value, "./") && !strings.HasPrefix(input.Value, "../") {
+		return "", fmt.Errorf("links require a relative block path or a public HTTPS URL")
 	}
-	return domain, location, nil
+	file, err := input.Location()
+	if err != nil {
+		return "", err
+	}
+	file, err = filepath.EvalSymlinks(file)
+	if err != nil {
+		return "", err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(root, file)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("links to other stacks require a public HTTPS URL")
+	}
+	if relative == ".stack" {
+		return "", nil
+	}
+	if relative == "." {
+		return block.ROOT, nil
+	}
+	return "/" + filepath.ToSlash(relative), nil
 }
 
 func same(registry *repository.Repository, destination string, hash string) bool {

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "type": "gateway",
+  "image": {"name": "caddy", "version": "2"},
+  "command": ["caddy"],
+  "args": ["run", "--config", "/run/microstacks/tls/local/Caddyfile", "--adapter", "caddyfile"],
+  "env": [{"key": "com.microstacks.block.bind", "value": "true"}],
+  "endpoints": [{"port": 80, "protocol": "tcp"}, {"port": 443, "protocol": "tcp"}],
+  "volumes": [
+    {"type": "volume", "source": "microstacks-local-tls", "target": "/run/microstacks/tls", "readOnly": true}
+  ],
+  "mode": "relative",
+  "health": {"disabled": true}
+}

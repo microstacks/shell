@@ -54,7 +54,7 @@ func TestColdQwenDeploy(t *testing.T) {
 	run.expect(t, 5*time.Minute, "import", "--env", "GODEBUG=tlsmlkem=0", ollama, stack+"/ollama")
 	run.expect(t, time.Minute, "import", "--no-restart", "--mask", "11434/tcp", "--require", "127.0.0.1:11434",
 		"--env", "OLLAMA_HOST=http://127.0.0.1:11434", ollama, stack+"/download", "--", "ollama", "pull", model)
-	run.expect(t, time.Minute, "import", stack+"/ollama", stack+"/download/ollama")
+	run.expect(t, time.Minute, "import", "./"+stack+"/ollama", stack+"/download/ollama")
 	run.expect(t, 10*time.Minute, "deploy", stack, domain)
 
 	wait(t, 5*time.Minute, func() (string, error) {

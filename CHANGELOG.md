@@ -5,6 +5,21 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.7.0-alpha
+
+- **Windows preview:** Install on Windows 11 (x64 and ARM64) with one
+  PowerShell command. Run `stack.exe` directly from Windows. The installer
+  uses Ubuntu 24.04 on WSL 2; no Docker Desktop is required.
+- **Windows networking:** Named stacks get dedicated loopback addresses
+  and support local HTTPS. In WSL NAT mode, containers can reach the Windows
+  host at `host.edge.microstacks.local`.
+- **DNS:** EDNS and TCP fallback preserve every endpoint in large discovery
+  responses.
+- **Stack links:** Use relative paths within a stack and public GitHub or
+  StackHub HTTPS URLs across stacks. Replace legacy links before deploying.
+- **macOS Sandbox:** Install from a digest-pinned image with optional
+  local HTTPS. Router TLS files and shared Overlay files mount read-only.
+
 ## 0.6.1-alpha
 
 - Fix fresh Linux installs that could fail before Docker finishes creating

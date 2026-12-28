@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/microstacks/shell/source"
 	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
 )
@@ -42,6 +43,9 @@ func topology(registry *repository.Repository) (graph, error) {
 			return nil, err
 		}
 		err = walk(root, func(node block.Block) {
+			if strings.HasPrefix(node.Inspect().Labels[source.Label], "https://") {
+				return
+			}
 			target := block.Target(node.Inspect().Labels)
 			dependency := targets[target]
 			if dependency == "" {

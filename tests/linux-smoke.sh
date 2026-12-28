@@ -65,7 +65,7 @@ if [ "${MICROSTACKS_TEST_DELAY_GWBRIDGE:-0}" = 1 ]; then
 	exit 0
 fi
 
-if [ "$#" -gt 0 ]; then
+if [ "$#" -gt 0 ] && [ "${MICROSTACKS_TEST_WILDCARD:-no}" != yes ]; then
 	# Simulate a site-managed split resolver on systems without resolved.
 	upstream=$(awk '/^nameserver / {print $2; exit}' /etc/resolv.conf)
 	dnsmasq --bind-interfaces --listen-address=127.0.0.54 --no-resolv --server="$upstream" \
@@ -77,9 +77,15 @@ dig +short +time=2 +tries=2 example.com A | grep -q . || { echo 'Upstream DNS di
 cd "$work"
 stack map caddy:2 smoke -- caddy reverse-proxy --from :80 --to 127.0.0.1:80
 stack mount nginx:alpine smoke/
-stack deploy smoke
+if [ "${MICROSTACKS_TEST_WILDCARD:-no}" = yes ]; then
+	stack deploy smoke 0.0.0.0
+	host=127.0.0.1
+else
+	stack deploy smoke
+	host=smoke.microstacks.local
+fi
 attempts=30
-until curl --noproxy '*' -fsS --max-time 2 http://smoke.microstacks.local/ -o "$work/response" 2> "$work/http.log" &&
+until curl --noproxy '*' -fsS --max-time 2 "http://$host/" -o "$work/response" 2> "$work/http.log" &&
 	grep -Fq 'Welcome to nginx!' "$work/response"; do
 	attempts=$((attempts - 1))
 	if [ "$attempts" -le 0 ]; then
@@ -92,7 +98,9 @@ until curl --noproxy '*' -fsS --max-time 2 http://smoke.microstacks.local/ -o "$
 	fi
 	sleep 1
 done
-dig +short smoke.microstacks.local A | grep -E '^127\.'
+if [ "$host" != 127.0.0.1 ]; then
+	dig +short smoke.microstacks.local A | grep -E '^127\.'
+fi
 stack kill -r smoke.microstacks.local
 docker stop microstacks-host-overlay >/dev/null
 dig +short +time=2 +tries=2 iana.org A | grep -q .

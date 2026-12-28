@@ -14,6 +14,7 @@ mkdir -p "$work/bin" "$work/local/bin" "$work/home" "$work/resolver" "$work/Laun
 
 sed -e "s|/usr/local|$work/local|g" -e "s|/etc/resolver|$work/resolver|g" \
 	-e "s|/Library/LaunchDaemons|$work/LaunchDaemons|g" \
+	-e 's|/usr/bin/security|security|g' \
 	-e 's|/sbin/route|route|g' -e 's|/usr/sbin/arp|arp|g' "$root/uninstall.sh" > "$work/uninstall.sh"
 
 cat > "$work/bin/stub" <<'SCRIPT'
@@ -49,6 +50,19 @@ case "${0##*/}" in
 		esac ;;
 	netstat) cat "$work/routes" ;;
 	route) : > "$work/routes" ;;
+	security)
+		case "$1" in
+			find-certificate) cat "$work/keychain" ;;
+			remove-trusted-cert)
+				test "$2" = -d && test "$3" = "$work/local/libexec/microstacks-alpha-dev/local-ca/root.crt"
+				printf 'untrust\n' >> "$work/keychain-events" ;;
+			delete-certificate)
+				test "$2" = -Z && test "$3" = "$(cat "$work/ca-hash")" && test "$4" = /Library/Keychains/System.keychain
+				sed "/^SHA-256 hash: $3\$/d" "$work/keychain" > "$work/keychain.changed"
+				mv "$work/keychain.changed" "$work/keychain"
+				printf 'delete-own-cert\n' >> "$work/keychain-events" ;;
+			*) exit 1 ;;
+		esac ;;
 	sudo)
 		printf '%s\n' "$*" >> "$work/events"
 		if [ "$1" = kill ]; then
@@ -61,7 +75,7 @@ case "${0##*/}" in
 esac
 SCRIPT
 chmod +x "$work/bin/stub"
-for command in uname id stat plutil launchctl curl ps pkgutil arp netstat route sudo; do
+for command in uname id stat plutil launchctl curl ps pkgutil arp netstat route sudo security; do
 	ln -s stub "$work/bin/$command"
 done
 
@@ -135,6 +149,13 @@ test -f "$runtime".backup.*/microstacks-alpha-dev/state/host.raw
 mkdir -p "$runtime/state"
 printf 'bundle runtime data\n' > "$runtime/state/host.raw"
 printf 'microstacks-runtime-v1\nsha256=fixture\n' > "$runtime/runtime.receipt"
+mkdir "$runtime/local-ca"
+/usr/bin/openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+	-subj '/CN=Fixture local CA' -keyout "$work/unused.key" -out "$runtime/local-ca/root.crt" >/dev/null 2>&1
+ca_hash=$(/usr/bin/openssl x509 -in "$runtime/local-ca/root.crt" -noout -sha256 -fingerprint | sed 's/^[^=]*=//' | tr -d ':')
+printf '%s\n' "$ca_hash" > "$work/ca-hash"
+printf 'microstacks-local-ca-v1\nsha256=%s\n' "$ca_hash" > "$runtime/local-ca.receipt"
+printf 'SHA-256 hash: %s\nSHA-256 hash: UNRELATED\n' "$ca_hash" > "$work/keychain"
 job=$work/LaunchDaemons/com.microstacks.sandbox.plist
 printf 'unowned\n' > "$job"
 if run --purge; then
@@ -146,9 +167,14 @@ printf 'com.microstacks.sandbox\n' > "$job"
 : > "$work/loaded"
 run --dry-run
 grep -q 'Unload Sandbox startup job' "$work/output"
+grep -q 'Remove Microstacks local CA trust' "$work/output"
+test ! -e "$work/keychain-events"
 test -f "$work/loaded" && test -f "$job"
 run
 test ! -e "$runtime"
+test "$(cat "$work/keychain-events")" = 'untrust
+delete-own-cert'
+test "$(cat "$work/keychain")" = 'SHA-256 hash: UNRELATED'
 test ! -e "$job" && test ! -e "$work/loaded"
 grep -ql 'bundle runtime data' "$runtime".backup.*/microstacks-alpha-dev/state/host.raw
 ! grep -q 'Forget package receipt' "$work/output"
