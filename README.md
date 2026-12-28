@@ -53,6 +53,12 @@ irm https://github.com/microstacks/shell/releases/download/v0.7.0-alpha/install.
 
 The installer sets up WSL 2 and official Ubuntu 24.04 when missing, runs the
 standard Linux installer in Ubuntu, and puts `stack.exe` on your Windows PATH.
+It assigns each `*.microstacks.local` stack a dedicated Windows loopback address.
+The Windows edge listens on the router's published ports and carries traffic
+over a reverse tunnel from WSL, including HTTPS and other TCP protocols.
+Approve the Sandbox CA when prompted to enable trusted HTTPS
+for all Windows users on the machine. Declining does not stop the installation, but stacks
+that require trusted HTTPS may not work.
 It reuses an existing Ubuntu 24.04 WSL 2 distro. If Windows requests a reboot,
 restart and run the same command again. Then open a new Command Prompt and
 run `stack.exe info`. The launcher runs the Linux CLI as root inside Ubuntu
@@ -73,8 +79,10 @@ sudo stack info
 `--external-dns` leaves Ubuntu's resolver alone. No bundled distro,
 Microstacks VM, or Docker Desktop is required. Use `0.0.0.0` at deploy time
 to test ingress inside Ubuntu, then
-open the app from Ubuntu at `http://127.0.0.1`. This setup does not configure
-Windows-side `.local` DNS or publish ports to the Windows LAN automatically.
+open the app from Ubuntu at `http://127.0.0.1`. The manual Linux-only setup does
+not configure Windows-side `.local` DNS or trusted HTTPS. The Windows installer
+keeps named stacks on loopback. A deployment explicitly bound to `0.0.0.0`
+can use Windows LAN addresses, subject to the host firewall.
 The [gateway DNS smoke test](tests/windows/host-edge-dns.sh) runs inside Ubuntu
 and checks `host.edge.microstacks.local` from a disposable container.
 
