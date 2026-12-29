@@ -89,6 +89,13 @@ and checks `host.edge.microstacks.local` from a disposable container.
 not the deploy command, chooses whether to serve HTTP or HTTPS. Open an HTTP
 stack at `http://<name>.microstacks.local`.
 
+To print a browser URL after deploy, add the
+`com.microstacks.block.open.url` label to the gateway's `.stack` manifest.
+For example, `"http://{host}/"` or `"https://{host}:8443/app"`. Stack fills
+in the deployment domain or IP and leaves the router unchanged. A wildcard
+bind shows `<deployment-host>` instead of an unusable `0.0.0.0` link.
+Stacks without the label and staged-only deployments do not print a link.
+
 The installer does not create a Sandbox certificate authority (CA) or ask to
 trust one unless you opt in.
 

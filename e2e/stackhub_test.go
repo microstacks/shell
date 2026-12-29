@@ -16,6 +16,7 @@ import (
 )
 
 const wordpressLink = "https://github.com/microstacks/wordpress?ref=024bb6bac6524ec8ebb886251314ae52257dc263"
+const wordpressStackHubFixture = "stackhub.cloud/athakwani/wordpress-e2e"
 
 func TestDirectGitHubDeployment(t *testing.T) {
 	if os.Getenv("MICROSTACKS_E2E") != "1" {
@@ -29,16 +30,11 @@ func TestDirectGitHubDeployment(t *testing.T) {
 }
 
 func TestStackHubDeployment(t *testing.T) {
-	listing := os.Getenv("MICROSTACKS_E2E_STACKHUB_URL")
-	if os.Getenv("MICROSTACKS_E2E") != "1" || listing == "" {
-		t.Skip("set MICROSTACKS_E2E=1 and MICROSTACKS_E2E_STACKHUB_URL to use a live public StackHub fixture")
+	if os.Getenv("MICROSTACKS_E2E") != "1" {
+		t.Skip("set MICROSTACKS_E2E=1 to deploy the StackHub WordPress fixture")
 	}
-	source := os.Getenv("MICROSTACKS_E2E_STACKHUB_SOURCE")
-	if !strings.HasPrefix(source, "https://github.com/") || !strings.Contains(source, "?ref=") {
-		t.Fatal("set MICROSTACKS_E2E_STACKHUB_SOURCE to the expected pinned GitHub URL")
-	}
-	if actual := deployRemoteWordPress(t, listing, "stackhub"); actual != source {
-		t.Fatalf("deployed source = %q, want %q", actual, source)
+	if actual := deployRemoteWordPress(t, wordpressStackHubFixture, "stackhub"); actual != wordpressLink {
+		t.Fatalf("deployed source = %q, want %q", actual, wordpressLink)
 	}
 }
 
