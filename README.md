@@ -126,6 +126,25 @@ go build -o build/stack .
 go test ./...
 ```
 
+## Uninstall
+
+On macOS, run the uninstaller as your normal user. It backs up the Sandbox
+and its volumes by default.
+
+```sh
+curl -fsSL https://uninstall.microstacks.com | sh
+```
+
+On Windows, use Administrator PowerShell under the account that installed
+Microstacks:
+
+```powershell
+irm https://microstacks.com/uninstall.ps1 | iex
+```
+
+The Windows uninstaller removes the Windows launcher and edge integration.
+It leaves WSL, Ubuntu, Docker, and all guest data in place.
+
 ## Block Links
 
 A `link` in a `.block` is relative to that manifest's directory. For

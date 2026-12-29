@@ -25,6 +25,8 @@ jobs:
           cache: true
       - run: .\tests\windows\wsl-setup.ps1
         shell: powershell
+      - run: .\tests\windows\uninstall.ps1
+        shell: powershell
       - run: go test ./cmd/stack-wsl
   test:
     runs-on: ubuntu-latest
@@ -42,6 +44,7 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: sh tests/installer.sh
+      - run: sh tests/uninstaller.sh
       - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
         with:
           url: https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz

@@ -52,6 +52,7 @@ sed -e "s|@WINDOWS_RELEASE@|$version|g" -e "s|@WINDOWS_AMD64_SHA256@|sha256:$amd
     -e "s|@WSL_EDGE_AMD64_SHA256@|sha256:$(hash "$output/edge-linux-amd64")|g" \
     -e "s|@WSL_EDGE_ARM64_SHA256@|sha256:$(hash "$output/edge-linux-arm64")|g" \
     install.ps1 > "$output/install.ps1"
-(cd "$output" && for file in stack-windows-*.exe edge-windows-*.exe edge-linux-amd64 edge-linux-arm64 install.ps1; do
+install -m 0644 uninstall.ps1 "$output/uninstall.ps1"
+(cd "$output" && for file in stack-windows-*.exe edge-windows-*.exe edge-linux-amd64 edge-linux-arm64 install.ps1 uninstall.ps1; do
     shasum -a 256 "$file" > "$file.sha256"
 done)

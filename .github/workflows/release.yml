@@ -35,7 +35,7 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
           heading="## ${GITHUB_REF_NAME#v}"
           grep -Fx "version=\${MICROSTACKS_VERSION:-$GITHUB_REF_NAME}" install.sh
-          cp install.sh artifacts/install.sh
+          cp install.sh uninstall.sh artifacts/
           awk -v heading="$heading" '
             $0 == heading { found=1; next }
             found && /^## / { exit }
@@ -44,10 +44,12 @@ jobs:
           ' CHANGELOG.md > release-notes.md
           printf 'Shell build: `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           sh -n artifacts/install.sh
+          sh -n artifacts/uninstall.sh
           sh tests/windows/package.sh "$GITHUB_REF_NAME" artifacts
-          (cd artifacts && sha256sum install.sh > install.sh.sha256)
+          (cd artifacts && for file in install.sh uninstall.sh; do sha256sum "$file" > "$file.sha256"; done)
           go test ./...
           sh tests/installer.sh
+          sh tests/uninstaller.sh
           revision=${GITHUB_SHA:0:12}
           for os in linux darwin; do
             for arch in amd64 arm64; do
