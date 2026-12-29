@@ -48,7 +48,7 @@ For the Windows preview, run this in Administrator PowerShell as the Windows
 user who will run Stack:
 
 ```powershell
-irm https://github.com/microstacks/shell/releases/download/v0.7.1-alpha/install.ps1 | iex
+irm https://github.com/microstacks/shell/releases/download/v0.7.2-alpha/install.ps1 | iex
 ```
 
 The installer sets up WSL 2 and official Ubuntu 24.04 when missing, runs the
@@ -110,7 +110,7 @@ Administrator PowerShell:
 
 ```powershell
 $installer = Join-Path $env:TEMP 'microstacks-install.ps1'
-Invoke-WebRequest https://github.com/microstacks/shell/releases/download/v0.7.1-alpha/install.ps1 -OutFile $installer
+Invoke-WebRequest https://github.com/microstacks/shell/releases/download/v0.7.2-alpha/install.ps1 -OutFile $installer
 & $installer -WithLocalCA
 ```
 

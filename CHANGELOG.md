@@ -5,6 +5,11 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.7.2-alpha
+
+- `stack deploy` prints an `Open:` URL after a successful deployment when
+  the stack declares a browser entrypoint.
+
 ## 0.7.1-alpha
 
 - Local HTTPS certificate setup is now opt-in on macOS and Windows.

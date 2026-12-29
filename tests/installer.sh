@@ -7,9 +7,11 @@
 
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+default_release=$(sed -n 's/^[[:space:]]*Version = "\([^"]*\)"$/v\1/p' "$root/version/version.go")
+test -n "$default_release"
 work=$(mktemp -d)
 trap 'status=$?; if [ "$status" -ne 0 ] && [ -f "$work/output" ]; then cat "$work/output" >&2; cat "$work/events" >&2; fi; rm -rf "$work"; exit "$status"' EXIT
-export work
+export default_release work
 mkdir -p "$work/bin" "$work/assets" "$work/resolver" "$work/LaunchDaemons"
 
 # Redirect macOS system paths into this disposable fixture.
@@ -111,7 +113,7 @@ case "${0##*/}" in
 				printf 'blob\n' >> "$work/registry"
 				test "${fixture_download_error:-no}" = no
 				cp "$work/assets/microstacks-runtime-darwin-arm64.tar.gz" "$destination" ;;
-			"https://fixture.example/releases/${fixture_release:-v0.7.1-alpha}/"*)
+			"https://fixture.example/releases/${fixture_release:-$default_release}/"*)
 				cp "$work/assets/${url##*/}" "$destination" ;;
 			*) exit 1 ;;
 		esac ;;
