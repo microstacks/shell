@@ -10,6 +10,7 @@ set -eu
 dry=no
 legacy=no
 purge=no
+cli_only=no
 prefix=${MICROSTACKS_PREFIX:-/usr/local}
 receipt=$prefix/share/microstacks/install.receipt
 resolver=/etc/resolver/microstacks.local
@@ -28,16 +29,16 @@ for option do
 		--dry-run) dry=yes ;;
 		--legacy) legacy=yes ;;
 		--purge) purge=yes ;;
+		--cli-only) cli_only=yes ;;
 		-h|--help)
-			printf 'Usage: sh uninstall.sh [--dry-run] [--legacy] [--purge]\n'
-			printf 'Use --legacy for the old per-user macOS install. State is backed up unless --purge is given.\n'
+			printf 'Usage: sh uninstall.sh [--dry-run] [--cli-only | --legacy | --purge]\n'
+			printf 'Linux: use --cli-only to keep the local runtime running. Docker data is preserved.\n'
+			printf 'macOS: use --legacy for the old per-user install. State is backed up unless --purge is given.\n'
 			exit 0 ;;
 		*) fail "unknown option: $option" ;;
 	esac
 done
 
-[ "$(uname -s)" = Darwin ] || fail "this uninstaller is for macOS"
-[ "$(id -u)" -ne 0 ] || fail "run as your normal macOS user; the script calls sudo when needed"
 case "$prefix" in /*) ;; *) fail "MICROSTACKS_PREFIX must be an absolute path" ;; esac
 case "$prefix/" in */../*|*/./*) fail "MICROSTACKS_PREFIX must not contain . or .." ;; esac
 
@@ -46,6 +47,101 @@ exists() { [ -e "$1" ] || [ -L "$1" ]; }
 file() { [ -f "$1" ] && [ ! -L "$1" ]; }
 
 signature() { file "$1" && LC_ALL=C grep -aqF "$2" "$1"; }
+
+linux_root() {
+	if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi
+}
+
+linux_docker() {
+	set -- env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_API_VERSION docker --host "unix://$socket" "$@"
+	if [ "$dry" = no ]; then linux_root "$@"; else "$@"; fi
+}
+
+linux_uninstall() {
+	[ "$legacy$purge" = nono ] || fail "--legacy and --purge are only supported on macOS"
+	stack=$prefix/bin/stack
+	unit=/etc/systemd/system/microstacks-dns.service
+	socket=/var/run/docker.sock
+	cli=no
+	dns=no
+	agent=
+	if exists "$stack"; then
+		if signature "$stack" 'github.com/microstacks/shell' && [ "$(stat -c %u "$stack")" = 0 ]; then
+			cli=yes
+		else
+			printf 'Leave unrecognized executable %s\n' "$stack"
+		fi
+	fi
+	if [ "$cli_only" = no ] && exists "$unit"; then
+		if file "$unit" && [ "$(stat -c %u "$unit")" = 0 ] &&
+			grep -Fxq '# Managed by Microstacks.' "$unit" &&
+			grep -Eq '^ExecStart=[^ ]+ link set dev microstacks-dns alias microstacks-dns-managed$' "$unit" &&
+			grep -Eq '^ExecStart=[^ ]+ dns microstacks-dns 127\.0\.6\.53$' "$unit"; then
+			dns=yes
+		else
+			printf 'Leave unrecognized DNS service %s\n' "$unit"
+		fi
+	fi
+	if [ "$dry" = yes ]; then
+		printf 'Dry run: no changes will be made.\n'
+	elif [ "$cli$dns" != nono ] || { [ "$cli_only" = no ] && [ -S "$socket" ]; }; then
+		if [ "$cli_only" = no ]; then
+			printf 'Removing the local runtime takes Microstacks apps on this node offline. Docker, Swarm services, and volumes are preserved.\n'
+		fi
+		if [ "$(id -u)" -ne 0 ]; then
+			command -v sudo >/dev/null 2>&1 || fail "sudo is required"
+			printf 'Administrator access is required to uninstall Microstacks. Press Ctrl+C to cancel.\n'
+			sudo -v || fail "administrator access was not granted"
+		fi
+	fi
+	if [ "$cli_only" = no ]; then
+		if [ -S "$socket" ]; then
+			agent=$(linux_docker container ls --all --no-trunc \
+				--filter 'name=^/microstacks-host-overlay$' --filter 'label=com.microstacks.managed=true' \
+				--format '{{.ID}}') || {
+				[ "$dry" = yes ] || fail "could not inspect local Docker; use --cli-only to leave it alone"
+				printf 'Could not inspect local Docker without administrator access.\n'
+			}
+			case "$agent" in
+				'') ;;
+				*[!0-9a-f]*) fail "unexpected host Overlay container ID" ;;
+				*) [ "${#agent}" = 64 ] || fail "unexpected host Overlay container ID" ;;
+			esac
+		elif command -v docker >/dev/null 2>&1; then
+			printf 'Local Docker is not running; any host Overlay container was left alone.\n'
+		fi
+	fi
+	if [ "$dns" = yes ]; then
+		printf 'Disable Microstacks split DNS and remove %s\n' "$unit"
+		if [ "$dry" = no ]; then
+			linux_root systemctl disable --now microstacks-dns.service || fail "could not disable Microstacks split DNS"
+			linux_root rm -f -- "$unit"
+			linux_root systemctl daemon-reload || fail "could not reload systemd"
+		fi
+	fi
+	if [ -n "$agent" ]; then
+		printf 'Remove managed host Overlay container\n'
+		if [ "$dry" = no ]; then
+			linux_docker container stop "$agent" || fail "could not stop host Overlay"
+			linux_docker container rm "$agent" || fail "could not remove host Overlay"
+		fi
+	fi
+	if [ "$cli" = yes ]; then
+		printf 'Remove %s\n' "$stack"
+		if [ "$dry" = no ]; then linux_root rm -f -- "$stack"; fi
+	fi
+	if [ "$cli$dns" = nono ] && [ -z "$agent" ]; then
+		printf 'No matching Microstacks installation found.\n'
+	fi
+}
+
+case "$(uname -s)" in
+	Linux) linux_uninstall; exit 0 ;;
+	Darwin)
+		[ "$cli_only" = no ] || fail "--cli-only is only supported on Linux"
+		[ "$(id -u)" -ne 0 ] || fail "run as your normal macOS user; the script calls sudo when needed" ;;
+	*) fail "this uninstaller supports Linux and macOS" ;;
+esac
 
 remove() {
 	printf 'Remove %s\n' "$1"

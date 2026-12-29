@@ -28,11 +28,14 @@ case "$*" in
 			docker load -i /release/images.tar
 		fi
 		;;
-	daemon-reload) systemd-analyze verify "$unit" ;;
+	daemon-reload) if [ -f "$unit" ]; then systemd-analyze verify "$unit"; fi ;;
 	'enable --now microstacks-dns.service')
 		if ! ip link show microstacks-dns >/dev/null 2>&1; then
 			awk '/^ExecStart=/ {sub(/^ExecStart=/, ""); print}' "$unit" | sh -e
 		fi
+		;;
+	'disable --now microstacks-dns.service')
+		awk '/^ExecStopPost=/ {sub(/^ExecStopPost=/, ""); gsub(/\$\$/, "$"); print}' "$unit" | sh -e
 		;;
 	*) exit 1 ;;
 esac

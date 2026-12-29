@@ -83,6 +83,16 @@ can use Windows LAN addresses, subject to the host firewall.
 The [gateway DNS smoke test](tests/windows/host-edge-dns.sh) runs inside Ubuntu
 and checks `host.edge.microstacks.local` from a disposable container.
 
+### Uninstall on Linux
+
+Run `sh uninstall.sh --dry-run` to preview the changes, then run
+`sh uninstall.sh` from a checkout or with the `uninstall.sh` release asset.
+This removes the CLI, the managed host Overlay, and the installer-managed
+split DNS service if present. Docker Engine, Swarm services, and volumes are
+preserved, but Microstacks apps on this node can go offline. Use `--cli-only`
+to remove just the CLI, and set `MICROSTACKS_PREFIX` if you installed to a
+custom prefix.
+
 ### Local HTTP and HTTPS
 
 `stack deploy` exposes the ports configured by the stack's router. The router,

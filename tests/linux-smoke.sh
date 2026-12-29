@@ -105,7 +105,26 @@ done
 if [ "$host" != 127.0.0.1 ]; then
 	dig +short smoke.microstacks.local A | grep -E '^127\.'
 fi
-stack kill -r smoke.microstacks.local
-docker stop microstacks-host-overlay >/dev/null
+services=$(docker service ls -q | sort)
+test -n "$services"
+docker volume create linux-uninstall-test >/dev/null
+sh /source/uninstall.sh --dry-run
+command -v stack >/dev/null
+docker inspect microstacks-host-overlay >/dev/null
+sh /source/uninstall.sh
+if command -v stack >/dev/null || docker inspect microstacks-host-overlay >/dev/null 2>&1; then
+	echo 'The CLI or the managed host Overlay was not removed' >&2
+	exit 1
+fi
+test "$services" = "$(docker service ls -q | sort)"
+test "$node" = "$(docker info --format '{{.Swarm.NodeID}}')"
+docker volume inspect linux-uninstall-test >/dev/null
+if [ "${MICROSTACKS_TEST_RESOLVED:-no}" = yes ]; then
+	test ! -e /etc/systemd/system/microstacks-dns.service
+	if ip link show microstacks-dns >/dev/null 2>&1; then
+		echo 'The Microstacks split DNS interface was not removed' >&2
+		exit 1
+	fi
+fi
 dig +short +time=2 +tries=2 iana.org A | grep -q .
-printf 'Linux installer smoke passed.\n'
+printf 'Linux install and uninstall smoke passed.\n'

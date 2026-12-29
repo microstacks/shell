@@ -9,6 +9,8 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 - `stack deploy` prints an `Open:` URL after a successful deployment when
   the stack declares a browser entrypoint.
+- On Linux, `uninstall.sh` removes Microstacks without deleting Docker
+  volumes or Swarm services.
 
 ## 0.7.1-alpha
 
