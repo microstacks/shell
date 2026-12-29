@@ -115,6 +115,32 @@ if (!(Invoke-WslSetup @('--install', '--web-download', '-d', 'Ubuntu-24.04', '--
     $script:setupCalls -ne 1) { throw 'Official Ubuntu install did not run' }
 Write-Host 'PASS: installer uses official Ubuntu without launching an interactive shell'
 
+$tlsParams = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'WithLocalCA' })
+if ($tlsParams.Count -ne 1 -or $tlsParams[0].StaticType -ne [switch] -or $null -ne $tlsParams[0].DefaultValue) {
+    throw 'Local HTTPS must be an opt-in installer switch'
+}
+$tlsCalls = @($ast.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Install-LocalTls'
+}, $true))
+if ($tlsCalls.Count -ne 1) { throw 'Expected one TLS provisioning call' }
+$tlsGuard = $tlsCalls[0].Parent
+while ($tlsGuard -and $tlsGuard -isnot [System.Management.Automation.Language.IfStatementAst]) {
+    $tlsGuard = $tlsGuard.Parent
+}
+if (!$tlsGuard) { throw 'TLS provisioning must be conditional' }
+
+function Install-LocalTls { $script:tlsProvisions++ }
+$script:tlsProvisions = 0
+$tlsSetup = [scriptblock]::Create($tlsGuard.Extent.Text)
+$WithLocalCA = [switch] $false
+& $tlsSetup
+if ($script:tlsProvisions -ne 0) { throw 'The default install must not provision TLS' }
+$WithLocalCA = [switch] $true
+& $tlsSetup
+if ($script:tlsProvisions -ne 1) { throw 'Explicit opt-in should provision TLS' }
+Write-Host 'PASS: the default installer skips TLS provisioning and the CA prompt'
+
 function Test-Path([string] $LiteralPath) {
     if ($LiteralPath -ne 'Cert:\LocalMachine\Root\0123') { throw "Unexpected trust store check: $LiteralPath" }
     return $script:machineTrusted

@@ -18,7 +18,7 @@ runtime=/usr/local/libexec/microstacks-alpha-dev
 cli=no
 dns=yes
 boot=no
-local_ca=yes
+local_ca=no
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/microstacks-install.XXXXXX")
 staging=
 ca_staging=
@@ -49,6 +49,7 @@ for option do
 		--cli-only) cli=yes ;;
 		--external-dns) dns=no ;;
 		--sandbox-startup) boot=yes ;;
+		--with-local-ca) local_ca=yes ;;
 		--without-local-ca) local_ca=no ;;
 		*) fail "unknown option: $option" ;;
 	esac

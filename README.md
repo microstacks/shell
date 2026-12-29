@@ -56,9 +56,6 @@ standard Linux installer in Ubuntu, and puts `stack.exe` on your Windows PATH.
 It assigns each `*.microstacks.local` stack a dedicated Windows loopback address.
 The Windows edge listens on the router's published ports and carries traffic
 over a reverse tunnel from WSL, including HTTPS and other TCP protocols.
-Approve the Sandbox CA when prompted to enable trusted HTTPS
-for all Windows users on the machine. Declining does not stop the installation, but stacks
-that require trusted HTTPS may not work.
 It reuses an existing Ubuntu 24.04 WSL 2 distro. If Windows requests a reboot,
 restart and run the same command again. Then open a new Command Prompt and
 run `stack.exe info`. The launcher runs the Linux CLI as root inside Ubuntu
@@ -86,15 +83,38 @@ can use Windows LAN addresses, subject to the host firewall.
 The [gateway DNS smoke test](tests/windows/host-edge-dns.sh) runs inside Ubuntu
 and checks `host.edge.microstacks.local` from a disposable container.
 
-On macOS, the installer creates a private certificate authority for Microstacks
-Sandbox. macOS may prompt separately to approve it for HTTPS. The installer
-still finishes if approval is declined; stacks that require trusted HTTPS
-will not work until the certificate is approved. To skip approval entirely, pass
-`--without-local-ca` to the installer.
+### Local HTTP and HTTPS
 
-The CA signing key stays on the Mac. The wildcard server certificate, its key,
-and the Caddyfile are in the `microstacks-local-tls` volume. HTTPS routers mount
-that volume read-only, and HTTP-only routers are unchanged. Try the
+`stack deploy` exposes the ports configured by the stack's router. The router,
+not the deploy command, chooses whether to serve HTTP or HTTPS. Open an HTTP
+stack at `http://<name>.microstacks.local`.
+
+The installer does not create a Sandbox certificate authority (CA) or ask to
+trust one unless you opt in.
+
+To enable trusted Sandbox HTTPS on macOS when needed:
+
+```sh
+curl -sSL https://install.microstacks.com | sh -s -- --with-local-ca
+```
+
+On Windows, download the installer and run it with `-WithLocalCA` in
+Administrator PowerShell:
+
+```powershell
+$installer = Join-Path $env:TEMP 'microstacks-install.ps1'
+Invoke-WebRequest https://microstacks.com/install.ps1 -OutFile $installer
+& $installer -WithLocalCA
+```
+
+Trusting the Sandbox CA requires approval. Declining does not stop installation.
+These opt-in flags apply to releases after `v0.7.0-alpha`. For that release,
+macOS can skip setup with `--without-local-ca`, and Windows can decline the
+machine-wide trust prompt.
+
+The CA signing key stays on the Mac or inside WSL. The wildcard server
+certificate, its key, and the Caddyfile are in the `microstacks-local-tls` volume.
+HTTPS routers mount that volume read-only. Try the
 [local HTTPS example](examples/local-https) from a checkout of this repository:
 
 ```sh

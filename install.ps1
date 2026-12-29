@@ -3,7 +3,7 @@
 
 #Requires -Version 5.1
 [CmdletBinding()]
-param([string] $Distribution, [switch] $VerifyOnly, [string] $ComponentDirectory)
+param([string] $Distribution, [switch] $VerifyOnly, [string] $ComponentDirectory, [switch] $WithLocalCA)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -560,7 +560,9 @@ mv -fT "$tmp" "$dest/windows-edge"
     & $wsl -d $Distribution -u root --exec /bin/sh -c "printf %s $helperSetup | base64 -d | /bin/sh"
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the WSL edge helper' }
 
-    Install-LocalTls
+    if ($WithLocalCA) {
+        Install-LocalTls
+    }
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
     $launcher = Join-Path $installDir 'stack.exe'
     $launcherHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $launcherFile).Hash

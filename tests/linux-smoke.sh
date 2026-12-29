@@ -56,6 +56,10 @@ sh /source/install.sh "$@"
 test "$node" = "$(docker info --format '{{.Swarm.NodeID}}')"
 test "$agent" = "$(docker inspect --format '{{.Id}}' microstacks-host-overlay)"
 stack info
+if docker volume inspect microstacks-local-tls >/dev/null 2>&1; then
+	echo 'A default install should not provision local TLS' >&2
+	exit 1
+fi
 if ss -lntH '( sport = :2375 )' | grep -q .; then
 	echo 'An unexpected Docker TCP API is listening on port 2375' >&2
 	exit 1

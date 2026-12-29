@@ -242,7 +242,7 @@ test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 test "$(cat "$work/events")" = 'install:stack-linux-arm64'
 
 : > "$work/events"
-if (fixture_sudo_denied=yes run Darwin yes --without-local-ca); then
+if (fixture_sudo_denied=yes run Darwin yes); then
 	echo 'installer continued without administrator approval' >&2
 	exit 1
 fi
@@ -253,7 +253,7 @@ if grep -Fq 'Verifying stack-darwin-arm64' "$work/output"; then exit 1; fi
 : > "$work/registry"
 mkdir "$work/cli-assets"
 cp "$work/assets/stack-darwin-arm64" "$work/assets/stack-darwin-arm64.sha256" "$work/cli-assets/"
-(fixture_machine=x86_64 fixture_assets="$work/cli-assets" run Darwin yes --without-local-ca)
+(fixture_machine=x86_64 fixture_assets="$work/cli-assets" run Darwin yes)
 test "$(grep -E '^Administrator access|^Password:$|^Verifying stack-darwin-arm64|^Pulling from microstacks/sandbox$|^Starting the Microstacks' "$work/output")" = 'Administrator access is required to set up and run the Microstacks Sandbox. Press Ctrl+C to cancel.
 Password:
 Verifying stack-darwin-arm64...
@@ -279,17 +279,18 @@ test "$(cat "$work/registry")" = 'token
 manifest
 blob'
 test ! -e "$work/runtime/local-ca" && test ! -e "$work/trusted-ca"
+test ! -e "$work/guest-tls/local" && test ! -e "$work/runtime/local-ca.receipt"
 test ! -e "$work/guest-helper-loads"
 if grep -Fq 'Trust the self-signed Sandbox root certificate' "$work/output"; then exit 1; fi
 
 for result in denied interrupted; do
 	: > "$work/events"
 	if [ "$result" = denied ]; then
-		(fixture_keychain_denied=yes run Darwin yes)
+		(fixture_keychain_denied=yes run Darwin yes --with-local-ca)
 		test "$(grep -E '^(SecTrustSettingsSetTrustSettings:|Warning:)' "$work/output")" = 'SecTrustSettingsSetTrustSettings: The authorization was canceled by the user.
 Warning: Stacks that require HTTPS will not work.'
 	else
-		(fixture_keychain_interrupted=yes run Darwin yes)
+		(fixture_keychain_interrupted=yes run Darwin yes --with-local-ca)
 	fi
 	grep -Fxq 'Warning: Stacks that require HTTPS will not work.' "$work/output"
 	grep -Fq 'Microstacks is ready.' "$work/output"
@@ -300,7 +301,7 @@ done
 
 : > "$work/events"
 : > "$work/registry"
-run Darwin yes
+run Darwin yes --with-local-ca
 if grep -Fq 'Warning: Stacks that require HTTPS' "$work/output"; then exit 1; fi
 if grep -Fq 'Use --without-local-ca' "$work/output"; then exit 1; fi
 test "$(grep -E '^(Administrator access|Enter your administrator password|Password:)' "$work/output")" = 'Administrator access is required to set up and run the Microstacks Sandbox. Press Ctrl+C to cancel.
@@ -350,7 +351,7 @@ cp "$work/runtime/local-ca.receipt" "$work/first-ca.receipt"
 # Reinstall over a TLS volume from the installer that used the Overlay certificate.
 sed 's|/run/microstacks/tls/local/wildcard\.crt|/overlay/microstacks-local.crt|' "$work/first-Caddyfile" > "$tls/Caddyfile"
 rm "$tls/wildcard.crt"
-run Darwin yes
+run Darwin yes --with-local-ca
 cmp -s "$ca/wildcard.crt" "$work/first-wildcard.crt"
 cmp -s "$work/first-wildcard.crt" "$tls/wildcard.crt"
 cmp -s "$work/first-wildcard.key" "$tls/wildcard.key"
@@ -359,6 +360,15 @@ cmp -s "$work/runtime/local-ca.receipt" "$work/first-ca.receipt"
 if grep -q 'trust-local-ca' "$work/events"; then exit 1; fi
 if grep -Fq 'Trust the self-signed Sandbox root certificate' "$work/output"; then exit 1; fi
 test "$(cat "$work/guest-helper-loads")" = load
+
+: > "$work/events"
+run Darwin yes
+cmp -s "$work/first-ca.receipt" "$work/runtime/local-ca.receipt"
+cmp -s "$work/first-wildcard.crt" "$tls/wildcard.crt"
+cmp -s "$work/first-wildcard.key" "$tls/wildcard.key"
+cmp -s "$work/first-Caddyfile" "$tls/Caddyfile"
+if grep -Eq 'trust-local-ca|install:local-ca.receipt' "$work/events"; then exit 1; fi
+if grep -Fq 'Trust the self-signed Sandbox root certificate' "$work/output"; then exit 1; fi
 
 : > "$work/events"
 : > "$work/registry"
