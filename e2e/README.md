@@ -38,15 +38,12 @@ GitHub metadata in CI so they do not share the hosted runner's anonymous REST
 quota. Local runs can set `MICROSTACKS_E2E_GITHUB_TOKEN` or omit it for anonymous
 access. StackHub lookups and raw manifest downloads remain unauthenticated.
 
-To test the public StackHub lookup end to end, choose a public listing whose
-application serves HTTP at `/`, and independently verify the GitHub commit
-imported into the listing:
+The StackHub test uses the dedicated `stackhub.cloud/athakwani/wordpress-e2e`
+fixture and verifies that it resolves the pinned GitHub revision. The fixture
+does not appear in the catalog or increment public deploy counts:
 
 ```sh
-MICROSTACKS_E2E=1 \
-  MICROSTACKS_E2E_STACKHUB_URL=stackhub.cloud/OWNER/STACK \
-  MICROSTACKS_E2E_STACKHUB_SOURCE='https://github.com/OWNER/REPO?ref=COMMIT' \
-  go test ./e2e -run '^TestStackHubDeployment$' -count=1
+MICROSTACKS_E2E=1 go test ./e2e -run '^TestStackHubDeployment$' -count=1
 ```
 
 | Original coverage | Alpha coverage |

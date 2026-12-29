@@ -6,6 +6,7 @@
   "args": ["run", "--config", "/run/microstacks/tls/local/Caddyfile", "--adapter", "caddyfile"],
   "env": [{"key": "com.microstacks.block.bind", "value": "true"}],
   "endpoints": [{"port": 80, "protocol": "tcp"}, {"port": 443, "protocol": "tcp"}],
+  "labels": {"com.microstacks.block.open.url": "https://{host}/"},
   "volumes": [
     {"type": "volume", "source": "microstacks-local-tls", "target": "/run/microstacks/tls", "readOnly": true}
   ],

@@ -10,13 +10,18 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/microstacks/shell/discovery"
+	"github.com/microstacks/stack/block"
 	repository "github.com/microstacks/stack/hub"
 	"github.com/microstacks/stack/scheduler"
 	"github.com/urfave/cli"
 )
+
+const openURLLabel = "com.microstacks.block.open.url"
 
 var Cmd = cli.Command{
 	Name:      "deploy",
@@ -72,13 +77,68 @@ func action(command *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	if !command.Bool("stage") {
+	staged := command.Bool("stage")
+	if !staged {
 		if err := engine.Deploy(vectorMap); err != nil {
 			return err
 		}
 	}
 	fmt.Printf("Vector map runtime: %s\n", endpoint.Reference(request.name))
+	if !staged {
+		if link := openURL(source, request); link != "" {
+			fmt.Printf("Open: %s\n", link)
+		}
+	}
 	return nil
+}
+
+func openURL(source repository.Stack, request deployment) string {
+	for _, candidate := range source.Blocks {
+		router := candidate.Inspect()
+		if router.Type == block.GATEWAY {
+			return browserURL(router.Labels[openURLLabel], request)
+		}
+	}
+	return ""
+}
+
+func browserURL(template string, request deployment) string {
+	const placeholder = "{host}"
+	const marker = "stack.invalid"
+	scheme, rest, ok := strings.Cut(template, "://")
+	if !ok || (scheme != "http" && scheme != "https") || !strings.HasPrefix(rest, placeholder) ||
+		strings.Count(template, placeholder) != 1 {
+		return ""
+	}
+	link, err := url.Parse(strings.Replace(template, placeholder, marker, 1))
+	if err != nil || link.User != nil || link.Hostname() != marker {
+		return ""
+	}
+	port := link.Port()
+	if port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return ""
+		}
+	}
+	if request.address == "0.0.0.0" {
+		return strings.Replace(link.String(), marker, "<deployment-host>", 1)
+	}
+	host := request.name
+	if request.address != "" {
+		host = request.address
+	}
+	if host == "" {
+		return ""
+	}
+	switch {
+	case port != "":
+		link.Host = net.JoinHostPort(host, port)
+	case strings.Contains(host, ":"):
+		link.Host = "[" + host + "]"
+	default:
+		link.Host = host
+	}
+	return link.String()
 }
 
 type deployment struct {
