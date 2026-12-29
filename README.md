@@ -48,7 +48,7 @@ For the Windows preview, run this in Administrator PowerShell as the Windows
 user who will run Stack:
 
 ```powershell
-irm https://github.com/microstacks/shell/releases/download/v0.7.0-alpha/install.ps1 | iex
+irm https://github.com/microstacks/shell/releases/download/v0.7.1-alpha/install.ps1 | iex
 ```
 
 The installer sets up WSL 2 and official Ubuntu 24.04 when missing, runs the
@@ -103,14 +103,11 @@ Administrator PowerShell:
 
 ```powershell
 $installer = Join-Path $env:TEMP 'microstacks-install.ps1'
-Invoke-WebRequest https://microstacks.com/install.ps1 -OutFile $installer
+Invoke-WebRequest https://github.com/microstacks/shell/releases/download/v0.7.1-alpha/install.ps1 -OutFile $installer
 & $installer -WithLocalCA
 ```
 
 Trusting the Sandbox CA requires approval. Declining does not stop installation.
-These opt-in flags apply to releases after `v0.7.0-alpha`. For that release,
-macOS can skip setup with `--without-local-ca`, and Windows can decline the
-machine-wide trust prompt.
 
 The CA signing key stays on the Mac or inside WSL. The wildcard server
 certificate, its key, and the Caddyfile are in the `microstacks-local-tls` volume.

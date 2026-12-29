@@ -5,6 +5,12 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.7.1-alpha
+
+- Local HTTPS certificate setup is now opt-in on macOS and Windows.
+  Use `--with-local-ca` on macOS or `-WithLocalCA` in Windows PowerShell
+  to enable it.
+
 ## 0.7.0-alpha
 
 - **Windows preview:** Install on Windows 11 (x64 and ARM64) with one
