@@ -9,19 +9,21 @@ package ls
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/microstacks/shell/source"
 	"github.com/microstacks/stack/block"
 	filesystem "github.com/microstacks/stack/hub"
+	"github.com/microstacks/stack/pack"
 	"github.com/urfave/cli"
 )
 
 var Cmd = cli.Command{
 	Name:      "ls",
 	Usage:     "List Block Stacks and blocks",
-	ArgsUsage: "[STACK/PATH]",
+	ArgsUsage: "[DIRECTORY|STACK/PATH]",
 	Action:    action,
 	Flags: []cli.Flag{
 		cli.BoolFlag{
@@ -60,10 +62,6 @@ func reference(current block.Block) string {
 		return value
 	}
 	return address(spec.Link)
-}
-
-func print(rows []row) {
-	fmt.Print(render(rows))
 }
 
 func render(rows []row) string {
@@ -174,7 +172,15 @@ func action(context *cli.Context) error {
 
 	recurse := context.Bool("recurse")
 	notation := context.Args().Get(0)
-	registry, err := filesystem.Connect(".")
+	directory := "."
+	// Keep a bare "stack/" as a root block address, not a checkout path.
+	explicitPath := filepath.IsAbs(notation) || strings.HasPrefix(notation, "./") || strings.HasPrefix(notation, "../")
+	if notation != "" && (explicitPath || !strings.HasSuffix(notation, "/")) {
+		if manifest, err := os.Stat(filepath.Join(notation, pack.Stack)); err == nil && manifest.Mode().IsRegular() {
+			directory, notation = notation, "."
+		}
+	}
+	registry, err := filesystem.Connect(directory)
 	if err != nil {
 		fmt.Printf("Unable to read Block Stacks: %v\n", err)
 		return err
@@ -206,7 +212,7 @@ func action(context *cli.Context) error {
 				return err
 			}
 		}
-		print(rows)
+		fmt.Fprint(context.App.Writer, render(rows))
 		return nil
 	}
 
@@ -219,6 +225,6 @@ func action(context *cli.Context) error {
 	if err := tree(registry, current, recurse, &rows); err != nil {
 		return err
 	}
-	print(rows)
+	fmt.Fprint(context.App.Writer, render(rows))
 	return nil
 }

@@ -7,12 +7,61 @@
 package ls
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/microstacks/shell/source"
 	"github.com/microstacks/stack/block"
+	"github.com/urfave/cli"
 )
+
+func TestListStackCheckoutInsideAnotherStack(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "immich")
+	child := filepath.Join(parent, "openclaw")
+	if err := os.MkdirAll(child, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for path, manifest := range map[string]string{
+		filepath.Join(parent, ".stack"): `{"version":1,"type":"gateway","image":{"name":"traefik"}}`,
+		filepath.Join(parent, ".block"): `{"version":1,"type":"component","image":{"name":"immich"}}`,
+		filepath.Join(child, ".stack"):  `{"version":1,"type":"gateway","image":{"name":"caddy"}}`,
+		filepath.Join(child, ".block"):  `{"version":1,"type":"component","image":{"name":"openclaw"}}`,
+	} {
+		if err := os.WriteFile(path, []byte(manifest), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct{ name, dir, target, kind, image string }{
+		{"child from parent", parent, "openclaw", "ROUTER", "caddy:latest"},
+		{"explicit relative directory", parent, "./openclaw/", "ROUTER", "caddy:latest"},
+		{"absolute directory", parent, child, "ROUTER", "caddy:latest"},
+		{"inside child", child, ".", "ROUTER", "caddy:latest"},
+		{"stack root address", filepath.Dir(parent), "immich/", "COMPONENT", "immich:latest"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.dir)
+			var output bytes.Buffer
+			app := cli.NewApp()
+			app.Writer = &output
+			app.Commands = []cli.Command{Cmd}
+			if err := app.Run([]string{"stack", "ls", tc.target}); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("expected header and one block, got %q", output.String())
+			}
+			fields := strings.Fields(lines[1])
+			if len(fields) < 2 || fields[0] != tc.kind || fields[1] != tc.image {
+				t.Fatalf("expected %s %s, got %q", tc.kind, tc.image, lines[1])
+			}
+		})
+	}
+}
 
 func TestTruncate(t *testing.T) {
 	if got := truncate("abc"); got != "abc" {
