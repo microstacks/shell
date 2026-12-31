@@ -107,13 +107,18 @@ if [ "$host" != 127.0.0.1 ]; then
 fi
 services=$(docker service ls -q | sort)
 test -n "$services"
+stack_path=$(command -v stack)
 docker volume create linux-uninstall-test >/dev/null
 sh /source/uninstall.sh --dry-run
-command -v stack >/dev/null
-docker inspect microstacks-host-overlay >/dev/null
+test -x "$stack_path"
+docker container inspect microstacks-host-overlay >/dev/null
 sh /source/uninstall.sh
-if command -v stack >/dev/null || docker inspect microstacks-host-overlay >/dev/null 2>&1; then
-	echo 'The CLI or the managed host Overlay was not removed' >&2
+if [ -e "$stack_path" ] || [ -L "$stack_path" ]; then
+	printf 'The Stack CLI was not removed: %s\n' "$stack_path" >&2
+	exit 1
+fi
+if docker container inspect microstacks-host-overlay >/dev/null 2>&1; then
+	echo 'The managed host Overlay container was not removed' >&2
 	exit 1
 fi
 test "$services" = "$(docker service ls -q | sort)"
