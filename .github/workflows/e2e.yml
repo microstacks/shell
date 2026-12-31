@@ -145,7 +145,7 @@ jobs:
           set -o pipefail
           case "$SUITE" in
             core)
-              required=(TestSingleNodeCapabilities TestMultiNodePlacement TestPrivateRESTReadiness TestSecretHandoffOnFreshSwarm TestDirectGitHubDeployment TestStackHubDeployment)
+              required=(TestSingleNodeCapabilities TestMultiNodePlacement TestPrivateRESTReadiness TestSecretHandoffOnFreshSwarm TestDirectGitHubDeployment TestStackHubDeployment TestSwarmConfigFiles)
               pattern="^($(IFS='|'; echo "${required[*]}"))$"
               if [[ "$GITHUB_REPOSITORY" == microstacks/shell && "$MICROSTACKS_E2E_REQUIRE_MANAGER_HOSTNAME" == true ]]; then
                 required+=(TestMultiNodePlacement/WorkerHostnameDiscoveryWithoutRouter)

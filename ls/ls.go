@@ -174,7 +174,8 @@ func action(context *cli.Context) error {
 	notation := context.Args().Get(0)
 	directory := "."
 	// Keep a bare "stack/" as a root block address, not a checkout path.
-	explicitPath := filepath.IsAbs(notation) || strings.HasPrefix(notation, "./") || strings.HasPrefix(notation, "../")
+	trimmed := strings.TrimSuffix(notation, "/")
+	explicitPath := filepath.IsAbs(notation) || strings.ContainsRune(trimmed, '/') || trimmed == "." || trimmed == ".."
 	if notation != "" && (explicitPath || !strings.HasSuffix(notation, "/")) {
 		if manifest, err := os.Stat(filepath.Join(notation, pack.Stack)); err == nil && manifest.Mode().IsRegular() {
 			directory, notation = notation, "."

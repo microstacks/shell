@@ -7,7 +7,7 @@
 
 set -eu
 
-version=${MICROSTACKS_VERSION:-v0.7.2-alpha}
+version=${MICROSTACKS_VERSION:-v0.8.0-alpha}
 prefix=${MICROSTACKS_PREFIX:-/usr/local}
 repository=${MICROSTACKS_RELEASE_BASE:-https://github.com/microstacks/shell/releases/download}
 assets=${MICROSTACKS_RELEASE_DIR:-}

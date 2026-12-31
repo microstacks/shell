@@ -62,6 +62,8 @@ github.com/microstacks/stack v0.6.1-alpha.0.20261226061908-5a84e268bd62 h1:BlNiB
 github.com/microstacks/stack v0.6.1-alpha.0.20261226061908-5a84e268bd62/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
 github.com/microstacks/stack v0.6.1-alpha.0.20261227210756-38802dd59be0 h1:mFmO7CnKW/pCHutdKIC87sEqTDw8DML5RCqgFSKbJUM=
 github.com/microstacks/stack v0.6.1-alpha.0.20261227210756-38802dd59be0/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
+github.com/microstacks/stack v0.7.0-alpha.0.20261231034404-6f2da3b9f270 h1:MUJQ5qjleO8wbEmck+i9e98XfXhzWjKortQ0seEocRY=
+github.com/microstacks/stack v0.7.0-alpha.0.20261231034404-6f2da3b9f270/go.mod h1:dWxlufsNG9fF6lCcOyP6peZc4ECIfo+gcl8xs3eaZWw=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=
 github.com/moby/docker-image-spec v1.3.1/go.mod h1:eKmb5VW8vQEh/BAr2yvVNvuiJuY6UIocYsFu/DxxRpo=
 github.com/moby/term v0.5.2 h1:6qk3FJAFDs6i/q3W/pQ97SX192qKfZgGjCQqfCJkgzQ=
