@@ -63,6 +63,54 @@ func TestListStackCheckoutInsideAnotherStack(t *testing.T) {
 	}
 }
 
+func TestListRecursiveCheckoutPaths(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "directory with spaces")
+	checkout := filepath.Join(parent, "renamed")
+	for _, dir := range []string{filepath.Join(checkout, "redis"), filepath.Join(parent, "sibling")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, manifest := range map[string]string{
+		filepath.Join(parent, ".stack"):            `{"version":1,"type":"gateway","image":{"name":"traefik"}}`,
+		filepath.Join(checkout, ".stack"):          `{"version":1,"type":"gateway","image":{"name":"caddy"}}`,
+		filepath.Join(checkout, ".block"):          `{"version":1,"type":"component","image":{"name":"nginx"}}`,
+		filepath.Join(checkout, "redis", ".block"): `{"version":1,"type":"service","image":{"name":"redis"}}`,
+	} {
+		if err := os.WriteFile(path, []byte(manifest), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, dir, target string }{
+		{"absolute with spaces and trailing slash", parent, checkout + string(filepath.Separator)},
+		{"relative parent segment", filepath.Join(parent, "sibling"), "../renamed/"},
+		{"relative checkout from containing stack", parent, "./renamed/"},
+		{"nested relative checkout with trailing slash", filepath.Dir(parent), "directory with spaces/renamed/"},
+		{"current checkout", checkout, "./"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.dir)
+			var output bytes.Buffer
+			app := cli.NewApp()
+			app.Writer, app.Commands = &output, []cli.Command{Cmd}
+			if err := app.Run([]string{"stack", "ls", "-r", tc.target}); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+			want := []string{"caddy:latest", "nginx:latest", "redis:latest"}
+			if len(lines) != len(want)+1 {
+				t.Fatalf("expected header and checkout blocks, got:\n%s", output.String())
+			}
+			for i, image := range want {
+				fields := strings.Fields(lines[i+1])
+				if len(fields) < 2 || fields[1] != image {
+					t.Fatalf("expected %s, got %q", image, lines[i+1])
+				}
+			}
+		})
+	}
+}
+
 func TestTruncate(t *testing.T) {
 	if got := truncate("abc"); got != "abc" {
 		t.Fatalf("short = %s, want abc", got)

@@ -5,6 +5,14 @@ Change License: MPL-2.0 (see LICENSE). -->
 
 # Changelog
 
+## 0.8.0-alpha
+
+- Mount non-secret files declared in `.stack` or `.block` as read-only Docker
+  Swarm configs. GitHub deployments fetch config files from the same commit as
+  the manifest, and `stack upgrade` applies changes to config contents.
+- List Block Stacks using absolute or relative checkout paths with `stack ls`,
+  including renamed checkouts nested inside another stack.
+
 ## 0.7.2-alpha
 
 - `stack deploy` prints an `Open:` URL after a successful deployment when
